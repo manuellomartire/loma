@@ -1,0 +1,20 @@
+# LOMA 1.1: the second bar changes meter and key. Worked out by hand from SPEC.md §10.2 and §16.
+4D546864 00000006
+0001 0002 01E0
+
+4D54726B 00000029      # conductor, 41 bytes
+00 FF5804 04021808     # tick 0: 4/4
+00 FF5902 0000         # tick 0: C major, no accidentals
+00 FF5103 07A120       # tick 0: 120 BPM; at the same tick the order is meter, key, tempo
+8F00 FF5804 03021808   # delta 1920: 3/4 at the start of the second bar
+00 FF5902 FF00         # same tick: F major, one flat = -1 = 0xFF
+8B20 FF2F00            # delta 1440 = (11 << 7) + 32: end of track at 1920 + 1440 = 3360
+
+4D54726B 00000020      # track P, 32 bytes
+00 FF0301 50
+00 C0 00               # a track without program= uses program 0
+00 90 3C 50
+8D40 80 3C 40          # tick 1728 = 90% of 1920
+8140 90 3C 50          # delta 192: tick 1920, the dotted half note of the 3/4 bar
+8A10 80 3C 40          # delta 1296 = 90% of 1440 = (10 << 7) + 16: tick 3216
+8110 FF2F00            # delta 144 = (1 << 7) + 16: end of track at 3360

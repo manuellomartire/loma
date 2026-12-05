@@ -4,7 +4,7 @@ The output is a lossless container: every event becomes an 'at' statement at its
 A file produced by a LOMA compiler decompiles to a source that compiles back to the same bytes.
 For other MIDI files, anything LOMA cannot express is dropped and reported as a warning.
 """
-from .midi_reader import read_midi
+from .midi_reader import MidiError, read_midi
 from .model import DRUMS, NOTE_NAMES, PPQ, MAX_TICK, VALID_DENOMINATORS, KEY_MAJOR, KEY_MINOR, RESERVED
 from .parser import NAME_RE
 
@@ -13,8 +13,8 @@ _KEY_NAMES = {(sf, 0): name for name, sf in KEY_MAJOR.items()}
 _KEY_NAMES.update({(sf, 1): name + "m" for name, sf in KEY_MINOR.items()})
 
 
-class DecompileError(Exception):
-    pass
+class DecompileError(MidiError):
+    """A well-formed MIDI file that LOMA cannot represent. A subclass of MidiError: one except clause catches every refusal."""
 
 
 class _Channel:

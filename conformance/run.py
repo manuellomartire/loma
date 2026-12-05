@@ -45,6 +45,27 @@ def check_valid(cmd, path, tmp, timeout):
     return None
 
 
+def hex_bytes(path):
+    """The bytes of an annotated hexadecimal file: everything after # is a comment, spaces do not count."""
+    with open(path, encoding="utf-8") as f:
+        return bytes.fromhex("".join(line.split("#")[0] for line in f))
+
+
+def check_hand(cmd, path, tmp, timeout):
+    out = os.path.join(tmp, "out.mid")
+    if os.path.exists(out):
+        os.remove(out)
+    r = run(cmd, ["compile", path, "-o", out], timeout)
+    if r.returncode != 0 or not os.path.exists(out):
+        return "compile failed (exit %d): %s" % (r.returncode, r.stderr.decode("utf-8", "replace").strip()[:200])
+    with open(out, "rb") as f:
+        got, expected = f.read(), hex_bytes(path[:-5] + ".hex")
+    if got != expected:
+        at = next((i for i, (x, y) in enumerate(zip(got, expected)) if x != y), min(len(got), len(expected)))
+        return "MIDI bytes differ from the hand-derived ones at offset %d" % at
+    return None
+
+
 def check_error(cmd, path, timeout, first_only):
     with open(path[:-5] + ".errors.json", encoding="utf-8") as f:
         expected = [(e["code"], e["line"]) for e in json.load(f)]
@@ -74,8 +95,18 @@ def main():
     cmd = [w[1:-1] if len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w
            for w in shlex.split(args.cmd, posix=os.name != "nt")]
 
-    failures, total = [], 0
+    failures, total, hand = [], 0, 0
     with tempfile.TemporaryDirectory() as tmp:
+        # first the vectors that do not come from any compiler (see README: "Origin of the expected files")
+        for path in sorted(glob.glob(os.path.join(HERE, "hand", "*.loma"))):
+            hand += 1
+            try:
+                problem = check_hand(cmd, path, tmp, args.timeout)
+            except (subprocess.TimeoutExpired, OSError) as e:
+                problem = str(e)
+            if problem:
+                failures.append((os.path.relpath(path, HERE), problem))
+        hand_failed = len(failures)
         for path in sorted(glob.glob(os.path.join(HERE, "valid", "*.loma"))):
             total += 1
             try:
@@ -95,7 +126,8 @@ def main():
     if not args.quiet:
         for name, problem in failures:
             print("FAIL %s: %s" % (name, problem))
-    print("%d/%d conformance cases passed" % (total - len(failures), total))
+    print("%d/%d hand-derived vectors passed" % (hand - hand_failed, hand))
+    print("%d/%d conformance cases passed" % (total - (len(failures) - hand_failed), total))
     return 1 if failures else 0
 
 

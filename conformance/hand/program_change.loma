@@ -1,0 +1,9 @@
+loma 1.2
+tempo 120
+meter 4/4
+track P ch=2 program=7
+section s
+  bar C
+    P: C4/2 program=9 C4/2
+end
+play s

@@ -167,7 +167,9 @@ class ForeignFiles(unittest.TestCase):
         files = [smf(0, 96, b"\x00\x90\x3c\x64\x60\x3c\x00" + end),
                  smf(1, 480, end, meta(3, b"Piano 1") + b"\x83\x60\xc0\x05" + note + end),
                  smf(1, 480, meta(3, b'a"b') + end, meta(3, b"P") + b"\x00\xc0\x09" + meta(5, b"x\ny") + meta(5, b"\xff") + note + b"\x00\xc0\x0a" + end),
-                 smf(1, 480, end, b"\x00\xc9\x08\x00\x99\x24\x64\x10\x89\x24\x00" + end, meta(3, b"bar") + b"\x00\xb1\x07\x50\x00\xc1\x03" + end)]
+                 smf(1, 480, end, b"\x00\xc9\x08\x00\x99\x24\x64\x10\x89\x24\x00" + end, meta(3, b"bar") + b"\x00\xb1\x07\x50\x00\xc1\x03" + end),
+                 # a time signature whose denominator is 2 to the 255th: found by tools/fuzz_midi.py
+                 smf(1, 480, b"\x00\xff\x58\x04\x04\xff\x18\x08" + end, b"\x00\xc0\x00" + note + end)]
         script = ("const fs = require('fs'), l = require(process.argv[1]);"
                   "process.stdout.write(JSON.stringify(process.argv.slice(2).map((p) => l.decompile(new Uint8Array(fs.readFileSync(p))))));")
         with tempfile.TemporaryDirectory() as tmp:
@@ -201,3 +203,19 @@ class ForeignFiles(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_one_exception_type_covers_every_refusal(self):
+        self.assertTrue(issubclass(DecompileError, MidiError))
+
+    def test_a_huge_time_signature_denominator_is_written_in_full(self):
+        data = smf(1, 480, b"\x00\xff\x58\x04\x04\xff\x18\x08\x00\xff\x2f\x00", b"\x00\xc0\x00\x00\x90\x3c\x64\x10\x80\x3c\x00\x00\xff\x2f\x00")
+        source, warnings = decompile(data)
+        self.assertEqual(warnings, ["time signature 4/%d is not supported: 4/4 used" % 2 ** 255])
+        compile_text(source)
+
+
+class DamagedFiles(unittest.TestCase):
+    def test_damaged_files_are_refused_or_decompiled_never_anything_else(self):
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fuzz_midi.py"), "--count", "800", "--seed", "2026",
+                            "--node", NODE], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

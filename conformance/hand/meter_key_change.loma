@@ -1,0 +1,12 @@
+loma 1.1
+tempo 120
+meter 4/4
+key C
+track P ch=1
+section s
+  bar C
+    P: C4/1
+  bar C meter=3/4 key=F
+    P: C4/2.
+end
+play s

@@ -53,7 +53,11 @@ class Documentation(unittest.TestCase):
 
     def test_translated_documents_have_the_same_structure(self):
         for en, it in (("CHANGELOG.md", "CHANGELOG.it.md"), (os.path.join("conformance", "README.md"), os.path.join("conformance", "README.it.md")),
-                       (os.path.join("experiment", "README.md"), os.path.join("experiment", "README.it.md"))):
+                       (os.path.join("experiment", "README.md"), os.path.join("experiment", "README.it.md")),
+                       (os.path.join("experiment", "PROTOCOL.md"), os.path.join("experiment", "PROTOCOL.it.md")),
+                       (os.path.join("experiment", "baselines", "abc.md"), os.path.join("experiment", "baselines", "abc.it.md")),
+                       (os.path.join("experiment", "baselines", "python.md"), os.path.join("experiment", "baselines", "python.it.md")),
+                       ("CONTRIBUTING.md", "CONTRIBUTING.it.md"), ("IMPLEMENTING.md", "IMPLEMENTING.it.md")):
             a, b = read(en), read(it)
             for pattern in (r"^#+ ", r"^ *- ", r"^\| ", r"^```", r"^[0-9]+\. "):
                 self.assertEqual(len(re.findall(pattern, a, re.M)), len(re.findall(pattern, b, re.M)), (en, pattern))

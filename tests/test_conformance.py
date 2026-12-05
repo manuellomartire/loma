@@ -60,6 +60,20 @@ class Reference(unittest.TestCase):
                 seen.update(e["code"] for e in json.load(f))
         self.assertEqual(sorted(seen), ["E%03d" % n for n in range(1, 22)])
 
+    def test_hand_derived_vectors(self):
+        sys.path.insert(0, os.path.join(ROOT, "conformance"))
+        import run as runner
+        paths = sorted(glob.glob(os.path.join(ROOT, "conformance", "hand", "*.loma")))
+        self.assertEqual([os.path.basename(p) for p in paths], ["meter_key_change.loma", "minimal.loma", "program_change.loma"])
+        for path in paths:
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(compile_text(f.read())[1], runner.hex_bytes(path[:-5] + ".hex"), path)
+            # the chunk lengths written in the file agree with the bytes that follow them
+            data, i = runner.hex_bytes(path[:-5] + ".hex"), 0
+            while i < len(data):
+                i += 8 + int.from_bytes(data[i + 4:i + 8], "big")
+            self.assertEqual(i, len(data))
+
     def test_hand_verified_hashes_are_unchanged(self):
         """Files that existed before 1.0: their bytes must never change."""
         known = {"010_minimal": "ab4d7aaa44d5b98d3df8d7df7937dbee852d20ce3869a8b5d4612758349bb460",

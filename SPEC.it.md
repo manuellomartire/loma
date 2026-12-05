@@ -544,7 +544,7 @@ at TICK key=K                   # dalla 1.1
 - Le forme `at` non accettano rampe e non vengono trasposte.
 - `at ... meter=` e `at ... key=` scrivono soltanto un'indicazione nel file MIDI (§10.2): non cambiano la lunghezza di nessuna battuta.
 
-`loma decompile` usa queste forme per riscrivere un file MIDI come sorgente LOMA senza perdite; il sorgente dichiara `loma 1.1` solo quando il file ha indicazioni dopo il tick 0, e `loma 1.2` solo quando ha program change dopo il primo evento di un canale.
+`loma decompile` usa queste forme per riscrivere come sorgente LOMA, senza perdite, un file MIDI scritto da un compilatore LOMA (per un file MIDI di un altro programma, ciò che LOMA non può rappresentare è scartato o approssimato, e segnalato); il sorgente dichiara `loma 1.1` solo quando il file ha indicazioni dopo il tick 0, e `loma 1.2` solo quando ha program change dopo il primo evento di un canale.
 
 ## 12. Limiti
 

@@ -9,6 +9,8 @@ LOMA is a text language for describing music, designed to be **written by an AI*
 - Changes by version: [CHANGELOG.md](CHANGELOG.md)
 - Playground: https://manuellomartire.github.io/loma/
 
+> **Status.** LOMA is a young project with a single author. The specification, the two compilers and the tests are complete and checked against each other, but nobody else has yet implemented the language or used it in production. See [what is not verified](#checks) before relying on it.
+
 ## An example
 
 ```loma
@@ -86,12 +88,12 @@ Check that the tempo of the project is the one of the piece. Pedal and other con
 | `loma/` | Reference compiler in Python: parser, expansion, events, MIDI writer, decompiler, command line |
 | `js/` | Second implementation in JavaScript (Node.js and browser), used to check conformance |
 | `docs/` | The playground web page: `index.html` is self-contained and can be served with GitHub Pages |
-| `conformance/` | Conformance suite: 108 valid files with the expected bytes, 136 files with the expected errors, and the program that compares them |
+| `conformance/` | Conformance suite: 108 valid files with the expected bytes, 136 files with the expected errors, three vectors worked out by hand, and the program that compares them |
 | `spec/` | EBNF grammar |
 | `tests/` | Automated tests |
-| `tools/` | Regeneration of the suite, comparison of the two implementations on random files, build of the web page |
+| `tools/` | Regeneration of the suite, comparison of the two implementations on random sources and on damaged MIDI files, build of the web page |
 | `examples/` | Example pieces, including `showcase.loma`, which uses every construct of 1.0, `carillon.loma` for 1.1 and `serenata.loma` for 1.2 |
-| `experiment/` | Material for the experiment with several AIs: assignment, collection of the files, measurements |
+| `experiment/` | Material for the experiment with several AIs: assignment, collection of the files, measurements, and the protocol for the comparison with ABC and Python |
 | `editors/vscode/` | Syntax highlighting for Visual Studio Code |
 
 ## Checks
@@ -101,19 +103,22 @@ python3 -m unittest discover -s tests                       # all tests
 python3 conformance/run.py --cmd "python3 -m loma"          # suite on the Python compiler
 python3 conformance/run.py --cmd "node js/loma.js"          # suite on the JavaScript compiler
 python3 tools/fuzz_compare.py --count 5000                  # random files: Python against JavaScript
+python3 tools/fuzz_midi.py --count 5000                     # damaged MIDI files: reader and decompiler
 ```
 
 What is verified:
 
 - **Same bytes from two implementations.** The Python and the JavaScript compilers produce the same events and the same bytes on all 244 cases of the suite and on thousands of randomly generated files, valid and invalid.
-- **Bytes worked out by hand.** The minimal file in [SPEC.md §16.1](SPEC.md#161-example-with-the-expected-bytes) was computed by hand from the specification and matches the output.
-- **Round trip.** Every MIDI file of the suite, decompiled and compiled again, comes back identical.
+- **Bytes worked out by hand.** The three files in [conformance/hand/](conformance/hand/) have their expected bytes written and explained one by one from the specification, not produced by a compiler; the first is the example of [SPEC.md §16.1](SPEC.md#161-example-with-the-expected-bytes). The conformance program checks them before everything else.
+- **Round trip.** Every MIDI file of the suite, decompiled and compiled again, comes back identical. This holds for MIDI **written by LOMA**. A MIDI file from another program is rewritten as far as LOMA can represent it: system exclusive messages, aftertouch, most meta events, tempos that are not a whole number of BPM and ticks that do not convert exactly to 480 per quarter are dropped, approximated or refused, and every such change is reported as a warning.
+- **Damaged MIDI files.** On tens of thousands of broken and arbitrary files, the reader and the decompiler either answer or refuse with a clear error, never crash, and the two implementations give the same answer.
 
 What is **not** verified:
 
 - Both implementations have the same author. A misreading of the specification may be present in both: the decisive proof is still a compiler written by someone else from `SPEC.md` alone.
 - Nobody has yet listened critically to the example pieces: LOMA guarantees that the MIDI is always the same, not that it sounds good.
 - The experiment with several AIs (`experiment/`) has the three pieces written by the author of the specification and the first free pieces by ChatGPT, Gemini and Grok, none of them valid at the first attempt. The three assigned pieces by other models are still missing.
+- Nothing yet shows that an AI writes LOMA better than ABC notation or a Python program. [experiment/PROTOCOL.md](experiment/PROTOCOL.md) fixes how to measure it; no run has been made.
 
 ## Writing LOMA with an AI
 
@@ -136,7 +141,9 @@ What is **not** verified:
 
 ## Contributing
 
-A change must keep the bytes: run the tests before opening a pull request. Regenerating the expected files of the suite (`tools/make_conformance.py`) is a change of the specification and must be deliberate.
+A change must keep the bytes: run the tests before opening a pull request. Regenerating the expected files of the suite (`tools/make_conformance.py`) is a change of the specification and must be deliberate. The rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+The most useful contribution is a compiler written by someone else from the specification alone: [IMPLEMENTING.md](IMPLEMENTING.md) explains how to do it and how to report the points where the specification is not clear.
 
 ## License
 

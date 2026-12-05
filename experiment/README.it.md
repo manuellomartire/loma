@@ -49,3 +49,5 @@ L'ipotesi da verificare è questa: un modello riesce a scrivere musica in LOMA i
 In `submissions/reference/` ci sono i tre brani scritti dall'autore della specifica e del compilatore. Servono a provare che gli strumenti funzionano e come termine di confronto: **non sono una misura indipendente**, perché chi li ha scritto conosceva già tutte le regole.
 
 In `submissions/chatgpt/`, `gemini/` e `grok/` c'è un brano libero ciascuno, così come il modello l'ha scritto la prima volta: nessuno compila al primo tentativo, e i loro errori (`E003`, `E009`, `E021` nelle battute con due accordi) sono il motivo per cui la consegna ora spiega quelle regole più in dettaglio. L'esperimento è completo quando ci sono i tre brani della consegna scritti da altri modelli, con ogni tentativo salvato.
+
+Questo esperimento chiede se un'AI sa scrivere LOMA. Se LOMA sia meglio delle alternative è un'altra domanda: [PROTOCOL.it.md](PROTOCOL.it.md) fissa come confrontarlo con la notazione ABC e con un programma Python, con i prompt in `baselines/`. Nessuna prova di quel confronto è stata ancora fatta.

@@ -1,0 +1,15 @@
+# The smallest file: one track, one whole note. Worked out by hand from SPEC.md §14-§16 (it is the example of §16.1).
+4D546864 00000006      # "MThd", 6 bytes follow
+0001 0002 01E0         # format 1, two tracks (conductor + P), 480 ticks per quarter
+
+4D54726B 00000014      # "MTrk", 20 bytes: the conductor track
+00 FF5804 04021808     # tick 0: time signature 4/4 (denominator 2^2), 24 clocks, 8 thirty-seconds per quarter
+00 FF5103 07A120       # tick 0: 120 BPM = 60000000 / 120 = 500000 microseconds = 0x07A120
+8F00 FF2F00            # delta 1920 = (15 << 7) + 0: end of track at the end of the bar
+
+4D54726B 00000016      # "MTrk", 22 bytes: track P
+00 FF0301 50           # track name "P"
+00 C0 00               # channel 1, program 0
+00 90 3C 50            # tick 0: note on, C4 = 60, default velocity 80
+8D40 80 3C 40          # delta 1728 = 90% of 1920 (default articulation) = (13 << 7) + 64: note off, release velocity 64
+8140 FF2F00            # delta 192 = (1 << 7) + 64: end of track at 1920

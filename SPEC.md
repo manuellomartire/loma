@@ -544,7 +544,7 @@ at TICK key=K                   # since 1.1
 - `at` forms take no ramps and are not transposed.
 - `at ... meter=` and `at ... key=` only write a signature in the MIDI file (§10.2): they do not change the length of any bar.
 
-`loma decompile` uses these forms to rewrite a MIDI file as LOMA source without loss; the source declares `loma 1.1` only when the file has signatures after tick 0, and `loma 1.2` only when it has program changes after the first event of a channel.
+`loma decompile` uses these forms to rewrite a MIDI file written by a LOMA compiler as LOMA source without loss (for a MIDI file from another program, what LOMA cannot represent is dropped or approximated, and reported); the source declares `loma 1.1` only when the file has signatures after tick 0, and `loma 1.2` only when it has program changes after the first event of a channel.
 
 ## 12. Limits
 

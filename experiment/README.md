@@ -49,3 +49,5 @@ The hypothesis to verify is this: can a model write music in LOMA more reliably,
 `submissions/reference/` contains the three pieces written by the author of the specification and of the compiler. They prove that the tools work and serve as a term of comparison: **they are not an independent measurement**, because whoever wrote them already knew all the rules.
 
 `submissions/chatgpt/`, `gemini/` and `grok/` contain one free piece each, as first written by the model: none compiles at the first attempt, and their errors (`E003`, `E009`, `E021` in bars with two chords) are the reason why the assignment now explains those rules in more detail. The experiment is complete when there are the three assigned pieces by other models, with every attempt saved.
+
+This experiment asks whether an AI can write LOMA. Whether LOMA is better than the alternatives is a different question: [PROTOCOL.md](PROTOCOL.md) fixes how to compare it with ABC notation and with a Python program, with the prompts in `baselines/`. No run of that comparison has been made yet.

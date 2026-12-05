@@ -12,9 +12,11 @@ Questa cartella è la definizione operativa di "compilatore conforme" ([SPEC.it.
   - `NOME.sha256`: lo SHA-256 del MIDI.
 - `errors/NOME.loma`: un file non valido, con
   - `NOME.errors.json`: l'elenco atteso di `{"code", "line"}`, nell'ordine in cui vanno riportati.
+- `hand/NOME.loma`: un piccolo file valido, con
+  - `NOME.hex`: i byte MIDI attesi in esadecimale, ricavati a mano dalla specifica e spiegati uno per uno (tutto ciò che segue `#` è un commento).
 - `run.py`: il programma di verifica.
 
-I nomi dei casi validi iniziano con un numero: `0xx` linguaggio 0.1, `2xx` 0.2, `3xx` 0.3, `4xx` 1.0. I casi di errore iniziano con il codice che verificano; quelli che iniziano con `X_` controllano l'ordine degli errori e l'assenza di errori a cascata, e quelli `X_mixed_` i file che hanno insieme errori di sintassi e di contenuto (SPEC §13.1).
+I nomi dei casi validi iniziano con un numero: `0xx` linguaggio 0.1, `2xx` 0.2, `3xx` 0.3, `4xx` 1.0, `5xx` 1.1, `6xx` 1.2. I casi di errore iniziano con il codice che verificano; quelli che iniziano con `X_` controllano l'ordine degli errori e l'assenza di errori a cascata, e quelli `X_mixed_` i file che hanno insieme errori di sintassi e di contenuto (SPEC §13.1).
 
 ## Uso
 
@@ -36,8 +38,9 @@ Con `--first-error-only` nei file non validi si confronta solo il primo errore: 
 
 ## Origine dei file attesi
 
-I file attesi sono generati dal compilatore di riferimento con `tools/make_conformance.py`. Due eccezioni danno alla suite un punto fermo indipendente dal compilatore:
+I file attesi sono generati dal compilatore di riferimento con `tools/make_conformance.py`. Queste eccezioni danno alla suite dei punti fermi indipendenti dal compilatore:
 
+- i tre file di `hand/` (il file più piccolo, un cambio di metro e di tonalità, un cambio di strumento) hanno ogni byte ricavato dalla specifica e scritto con la sua ragione; `run.py` li verifica per primi e li riporta su una riga a parte. Chi scrive un nuovo compilatore dovrebbe partire da questi;
 - `valid/010_minimal.mid` coincide con i byte calcolati a mano in SPEC.it.md §16.1;
 - i valori di tempo di `valid/020_tempo_ramp` (100, 92, 85, 77, 70 BPM) e delle rampe di controller sono verificati a mano nei test.
 

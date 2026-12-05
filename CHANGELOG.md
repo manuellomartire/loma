@@ -4,6 +4,17 @@
 
 The versions of the language are cumulative: a file that is valid in one version produces the same bytes if it declares a later one. The compiler accepts `loma 0.1`, `0.2`, `0.3`, `1.0`, `1.1` and `1.2`.
 
+## Compiler 1.3.1
+
+The language does not change: every valid file gives the same bytes as with 1.3.0.
+
+- **Damaged MIDI files.** New `tools/fuzz_midi.py`: it damages MIDI files at random and checks that the reader and the decompiler either answer or refuse with a clear error, and that Python and JavaScript agree. It found one difference, now fixed: for a time signature with a denominator larger than 2^53 the JavaScript decompiler wrote the number of the warning in exponential form.
+- `DecompileError` is now a kind of `MidiError`: one `except MidiError` catches every refusal of `loma.api.decompile`.
+- **Vectors worked out by hand.** `conformance/hand/` has three files whose expected bytes are derived from the specification and explained one by one; `conformance/run.py` checks them before the other cases.
+- Documentation: the lossless round trip is stated for MIDI written by LOMA, and what happens to other MIDI files is listed; a status note in the README; `CONTRIBUTING.md`; `IMPLEMENTING.md` for whoever writes an independent compiler; issue and pull request templates.
+- Experiment: `experiment/PROTOCOL.md` fixes, before any data, how to compare LOMA with ABC notation and with a Python program; the two baseline prompts are in `experiment/baselines/`.
+- Continuous integration: Python 3.10 and 3.11 and Node.js 18 added; actions pinned to a commit and updated by Dependabot; the version of `build` pinned in the release workflow.
+
 ## 1.2 (compiler 1.3.0)
 
 Language:

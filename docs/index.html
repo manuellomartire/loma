@@ -2630,7 +2630,8 @@ function decompile(data) {
   if (meter === null) {
     meter = [4, 4];
   } else if (!validMeter(meter)) {
-    warnings.push("time signature " + meter[0] + "/" + meter[1] + " is not supported: 4/4 used");
+    // the denominator is 2 to a power up to 255: BigInt writes it in full, as the reference does
+    warnings.push("time signature " + meter[0] + "/" + BigInt(meter[1]).toString() + " is not supported: 4/4 used");
     meter = [4, 4];
   }
   out.push("meter " + meter[0] + "/" + meter[1]);

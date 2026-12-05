@@ -1,0 +1,8 @@
+# Proposes, once a month, the updates of the pinned GitHub Actions.
+# LOMA has no runtime dependencies: there is nothing else to keep up to date.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

@@ -1,0 +1,18 @@
+# LOMA 1.2: a program change in the middle of a line. Worked out by hand from SPEC.md §9 and §15-§16.
+4D546864 00000006
+0001 0002 01E0
+
+4D54726B 00000014
+00 FF5804 04021808
+00 FF5103 07A120
+8F00 FF2F00
+
+4D54726B 00000021      # track P, 33 bytes
+00 FF0301 50
+00 C1 07               # channel 2, program 7
+00 91 3C 50            # tick 0: C4, velocity 80
+8660 81 3C 40          # delta 864 = 90% of 960 = (6 << 7) + 96: note off
+60 C1 09               # delta 96, tick 960: program 9; at the same tick a program change comes before the note on
+00 91 3C 50
+8660 81 3C 40          # tick 1824
+60 FF2F00              # delta 96: end of track at 1920
