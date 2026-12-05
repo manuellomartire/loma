@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LOMA 1.0 - second implementation (JavaScript, no dependencies).
+// LOMA - second implementation (JavaScript, no dependencies).
 // It exists to check conformance: for every input it must produce the same events and the
 // same MIDI bytes as the Python reference compiler. All arithmetic is on integers.
 // The compiler and the decompiler use only standard JavaScript, so the same file runs in
@@ -20,12 +20,21 @@ const MAX_DIGITS = 9;
 const DEFAULT_VEL = 80;
 const VALID_DENOMINATORS = [1, 2, 4, 8, 16, 32, 64];
 const GATE_PCT = new Map([["leg", 100], ["norm", 90], ["stac", 50]]);
-const VERSIONS = new Map([["0.1", 1], ["0.2", 2], ["0.3", 3], ["1.0", 10], ["1.1", 11]]);
+const VERSIONS = new Map([["0.1", 1], ["0.2", 2], ["0.3", 3], ["1.0", 10], ["1.1", 11], ["1.2", 12]]);
 const RESERVED = new Set(["loma", "title", "tempo", "meter", "key", "track", "pattern", "swing",
   "voicing", "section", "play", "at", "bar", "end", "repeat", "use", "from", "r", "pedal", "bend", "drums"]);
 const PITCH_CLASS = new Map([["C", 0], ["D", 2], ["E", 4], ["F", 5], ["G", 7], ["A", 9], ["B", 11]]);
 const DRUMS = new Map([["kick", 36], ["snare", 38], ["hat", 42], ["ohat", 46], ["crash", 49],
   ["ride", 51], ["tom1", 50], ["tom2", 47]]);
+// since 1.2: the rest of the General MIDI percussion map (keys 35-81)
+const DRUMS_12 = new Map([["kick2", 35], ["rim", 37], ["clap", 39], ["snare2", 40], ["ftom2", 41], ["ftom", 43], ["phat", 44],
+  ["ltom", 45], ["htom", 48], ["china", 52], ["bell", 53], ["tamb", 54], ["splash", 55], ["cowbell", 56], ["crash2", 57],
+  ["vibraslap", 58], ["ride2", 59], ["hbongo", 60], ["lbongo", 61], ["mconga", 62], ["hconga", 63], ["lconga", 64],
+  ["htimbale", 65], ["ltimbale", 66], ["hagogo", 67], ["lagogo", 68], ["cabasa", 69], ["maracas", 70],
+  ["swhistle", 71], ["lwhistle", 72], ["sguiro", 73], ["lguiro", 74], ["claves", 75], ["hwood", 76], ["lwood", 77],
+  ["mcuica", 78], ["ocuica", 79], ["mtriangle", 80], ["triangle", 81]]);
+const ORNAMENT_TICKS = 60;      // a 32nd note: default length of a grace note and of each note of a trill
+const ARP_TICKS = 30;           // default distance between the notes of a rolled chord
 const CHORDS_01 = new Map([["", [0, 4, 7]], ["m", [0, 3, 7]], ["7", [0, 4, 7, 10]], ["maj7", [0, 4, 7, 11]],
   ["m7", [0, 3, 7, 10]], ["dim", [0, 3, 6]], ["aug", [0, 4, 8]], ["sus2", [0, 2, 7]], ["sus4", [0, 5, 7]]]);
 const CHORDS_03 = new Map([["5", [0, 7]], ["6", [0, 4, 7, 9]], ["m6", [0, 3, 7, 9]], ["dim7", [0, 3, 6, 9]],
@@ -41,7 +50,7 @@ const KEY_MINOR = new Map([["A", 0], ["E", 1], ["B", 2], ["F#", 3], ["C#", 4], [
   ["D", -1], ["G", -2], ["C", -3], ["F", -4], ["Bb", -5], ["Eb", -6], ["Ab", -7]]);
 const TOP_KEYWORDS = new Set(["title", "tempo", "meter", "key", "track", "pattern", "swing", "voicing",
   "section", "play", "at"]);
-const ORDER = new Map([["meter", -2], ["key", -1], ["tempo", 0], ["note_off", 1], ["cc", 2], ["bend", 2], ["lyric", 2], ["note_on", 3]]);
+const ORDER = new Map([["meter", -2], ["key", -1], ["tempo", 0], ["note_off", 1], ["cc", 2], ["bend", 2], ["lyric", 2], ["program", 2], ["note_on", 3]]);
 
 // ---------------------------------------------------------------------------- errors
 
@@ -78,6 +87,21 @@ class LomaErrors extends Error {
     super(uniq.length + " error(s)");
     this.errors = uniq;
   }
+}
+
+// A copy of the body of a section for 'section ... from': new bars and repeat blocks, the same track lines.
+function copyBody(body, bars) {
+  const out = [];
+  for (const node of body) {
+    if (node.isBar) {
+      const bar = Object.assign({}, node, { chords: node.chords.slice(), trackLines: node.trackLines.slice() });
+      bars.push(bar);
+      out.push(bar);
+    } else {
+      out.push({ isBar: false, times: node.times, body: copyBody(node.body, bars), line: node.line });
+    }
+  }
+  return out;
 }
 
 class Skip extends Error {}
@@ -226,6 +250,8 @@ const INT_Y = /[0-9]+/y;
 const DUR_TOKEN_Y = /#[0-9]+|[0-9]+(?:\.\.|\.|t|q|x[0-9]+\/[0-9]+)?/y;
 const CC_Y = /cc([0-9]+)=([0-9]+)(?:>([0-9]+))?/y;
 const BEND_Y = /bend=(-?[0-9]+)(?:>(-?[0-9]+))?/y;
+const PROGRAM_Y = /program=([0-9]+)/y;
+const PITCH_TOKEN_FULL = /^[A-Za-z][A-Za-z0-9#\-]*$/;
 const PITCH_FULL = /^([A-G])([#b]?)(-?[0-9]+)$/;
 const MIDI_PITCH_FULL = /^m([0-9]+)$/;
 const TRACK_LINE = /^([A-Za-z][A-Za-z0-9_]*)(\{[^}]*\})?[ \t]*:([^]*)$/;
@@ -339,13 +365,14 @@ class Scanner {
     return trim(this.t.slice(this.i, this.i + 12));
   }
 
-  attrs() {
+  // Attributes in braces. 'track' is given where ornaments are allowed: after a note, a chord or a voicing.
+  attrs(track) {
     if (this.peek() !== "{") return {};
     const j = this.t.indexOf("}", this.i);
     if (j < 0) throw new LomaError("E001", "unclosed '{' in attributes", this.line);
     const body = this.t.slice(this.i + 1, j);
     this.i = j + 1;
-    return this.p.parseAttrs(body, this.line, false);
+    return this.p.parseAttrs(body, this.line, false, track === undefined ? null : track);
   }
 
   duration() {
@@ -403,6 +430,13 @@ class Parser {
     this.curMeter = null;
     this.curKey = null;
     this.meterLost = false;
+    this.variant = null;                // in a 'section ... from': bar number -> bar of the copy
+    this.variantDone = new Set();
+    this.variantLost = null;            // first bar number whose length is no longer known
+    this.partial = null;                // in a 'bar N' without chords: tracks already replaced
+    this.skipDepth = null;              // body of a 'section ... from' whose first line is wrong
+    this.extraEnds = 0;
+    this.copiedBars = 0;
   }
 
   need(ver, feature, line) {
@@ -433,11 +467,51 @@ class Parser {
     this.seen.add(key);
   }
 
-  parseAttrs(body, line, lineLevel) {
+  // Value of 'grace', 'trill' or 'arp' (v is null when the attribute is written without '=').
+  ornament(k, v, track, line) {
+    this.need("1.2", "ornament '" + k + "'", line);
+    if (k === "grace") {
+      const [name, slash, dur] = partition(v === null ? "" : v, "/");
+      if (!PITCH_TOKEN_FULL.test(name)) {
+        throw new LomaError("E001", "grace needs a pitch, e.g. grace=B4 or grace=B4/16, got '" + (v === null ? "" : v) + "'", line);
+      }
+      const pitch = this.pitch(name, track, line);
+      return [pitch, slash ? durationTicks(dur, line) : ORNAMENT_TICKS];
+    }
+    const signed = v !== null && SINT_FULL.test(v);
+    const n = signed ? toInt(v.replace(/^[+-]/, ""), line) : 0;
+    if (k === "trill") {
+      if (track.kind === "drums") {
+        if (v !== null) throw new LomaError("E001", "on a drum track write 'trill' without a value: it is a roll on the same drum", line);
+        return 0;
+      }
+      if (v === null) return 2;
+      if (n < 1 || n > 12) throw new LomaError("E001", "trill needs an interval of 1 to 12 semitones (negative: downwards), got '" + v + "'", line);
+    } else {
+      if (v === null) return ARP_TICKS;
+      if (n < 1 || n > 480) throw new LomaError("E001", "arp needs 1 to 480 ticks between the notes (negative: from the top), got '" + v + "'", line);
+    }
+    return v[0] === "-" ? -n : n;
+  }
+
+  ornamentsFit(attrs, single, line) {
+    if (single && "arp" in attrs) throw new LomaError("E001", "arp needs a chord, e.g. [C4 E4 G4]/2{arp}", line);
+    if (!single && "trill" in attrs) throw new LomaError("E001", "trill needs a single note, not a chord", line);
+    return attrs;
+  }
+
+  parseAttrs(body, line, lineLevel, track) {
     const attrs = {};
     for (const tok of splitWords(body)) {
-      if (!tok.includes("=")) throw new LomaError("E001", "invalid attribute '" + tok + "' (expected key=value)", line);
-      const [k, , v] = partition(tok, "=");
+      const [k, eq, v] = partition(tok, "=");
+      if (k === "grace" || k === "trill" || k === "arp") {
+        if (track === undefined || track === null) {
+          throw new LomaError("E001", "'" + k + "' can only follow a note, a chord or a voicing in the content of a line", line);
+        }
+        attrs[k] = this.ornament(k, eq ? v : null, track, line);
+        continue;
+      }
+      if (!eq) throw new LomaError("E001", "invalid attribute '" + tok + "' (expected key=value)", line);
       if (k === "a") {
         if (!GATE_PCT.has(v)) throw new LomaError("E001", "invalid articulation '" + v + "' (allowed: leg, norm, stac)", line);
         attrs.a = v;
@@ -476,13 +550,18 @@ class Parser {
       return value;
     }
     if (track.kind === "drums") {
+      if (DRUMS_12.has(name)) {
+        this.need("1.2", "drum name '" + name + "'", line);
+        return DRUMS_12.get(name);
+      }
       if (!DRUMS.has(name)) {
-        const [text, extra] = hint(name, DRUMS.keys());
-        throw new LomaError("E001", "unknown drum name '" + name + "' (known: " + Array.from(DRUMS.keys()).sort().join(", ") + ")." + text, line, extra);
+        const known = Array.from(DRUMS.keys()).concat(this.version >= VERSIONS.get("1.2") ? Array.from(DRUMS_12.keys()) : []).sort();
+        const [text, extra] = hint(name, known);
+        throw new LomaError("E001", "unknown drum name '" + name + "' (known: " + known.join(", ") + ")." + text, line, extra);
       }
       return DRUMS.get(name);
     }
-    if (DRUMS.has(name)) throw new LomaError("E001", "'" + name + "' is a drum name but track " + track.name + " is not a drums track", line);
+    if (DRUMS.has(name) || DRUMS_12.has(name)) throw new LomaError("E001", "'" + name + "' is a drum name but track " + track.name + " is not a drums track", line);
     m = PITCH_FULL.exec(name);
     if (!m) throw new LomaError("E001", "invalid pitch name '" + name + "'", line);
     const value = 12 * (toInt(m[3], line) + 1) + PITCH_CLASS.get(m[1]) + accidental(m[2]);
@@ -541,6 +620,11 @@ class Parser {
       const b = m[2] === undefined ? null : this.controlValue(m[2], -8192, 8191, "pitch bend", sc.line);
       return ["bend", 0, a, b];
     }
+    m = sc.match(PROGRAM_Y);
+    if (m) return ["program", 0, this.controlValue(m[1], 0, 127, "program", sc.line), null];
+    if (sc.t.startsWith("program=", sc.i)) {
+      throw new LomaError("E001", "a program change is written program=N, with N from 0 to 127", sc.line);
+    }
     return null;
   }
 
@@ -585,7 +669,7 @@ class Parser {
         if (notes.length === 0) throw new LomaError("E001", "empty chord '[]'", line);
         const dur = sc.duration();
         const tie = sc.tie();
-        items.push({ kind: "chord", line: line, dur: dur, notes: notes, tie: tie, attrs: sc.attrs() });
+        items.push({ kind: "chord", line: line, dur: dur, notes: notes, tie: tie, attrs: this.ornamentsFit(sc.attrs(track), false, line) });
       } else if (c === "*") {
         this.need("0.3", "voicing '*NAME'", line);
         if (track.kind === "drums") throw new LomaError("E001", "voicings cannot be used on drum tracks", line);
@@ -594,12 +678,13 @@ class Parser {
         if (!name) throw new LomaError("E001", "'*' must be followed by a voicing name", line);
         const dur = sc.duration();
         const tie = sc.tie();
-        items.push({ kind: "voiced", line: line, dur: dur, name: name, tie: tie, attrs: sc.attrs() });
+        items.push({ kind: "voiced", line: line, dur: dur, name: name, tie: tie, attrs: this.ornamentsFit(sc.attrs(track), false, line) });
       } else {
         const ctl = this.control(sc);
         if (ctl !== null) {
           const [kind, num, a, b] = ctl;
-          this.need("0.2", kind === "cc" ? "control change" : "pitch bend", line);
+          this.need(kind === "program" ? "1.2" : "0.2",
+            { cc: "control change", bend: "pitch bend", program: "program change in the content of a line" }[kind], line);
           items.push({ kind: kind, line: line, num: num, a: a, b: b, dur: b === null ? 0 : sc.duration() });
         } else {
           const name = sc.take(PITCH_TOKEN_Y);
@@ -616,7 +701,7 @@ class Parser {
             const value = this.pitch(name, track, line);
             const dur = sc.duration();
             const tie = sc.tie();
-            items.push({ kind: "note", line: line, dur: dur, notes: [[value, {}]], tie: tie, attrs: sc.attrs() });
+            items.push({ kind: "note", line: line, dur: dur, notes: [[value, {}]], tie: tie, attrs: this.ornamentsFit(sc.attrs(track), true, line) });
           }
         }
       }
@@ -900,9 +985,97 @@ class Parser {
     this.curMeter = null;               // every section starts in the meter and key of the header
     this.curKey = null;
     this.meterLost = false;
-    if (words.length !== 2) throw new LomaError("E001", "usage: section NAME", line);
+    this.variant = null;
+    this.variantDone = new Set();
+    this.variantLost = null;
+    this.partial = null;
+    this.skipDepth = null;
+    this.extraEnds = 0;
+    if (words.length > 2 && words[2] === "from") {
+      this.sectionFrom(words, line);
+      return;
+    }
+    if (words.length !== 2) throw new LomaError("E001", "usage: section NAME, or section NAME from BASE", line);
     const name = this.newName(words[1], "section", (n) => this.song.sections.has(n), line);
     this.song.sections.set(name, this.section);
+  }
+
+  // 'section NAME from BASE': a copy of BASE in which 'bar N ...' lines replace single bars.
+  sectionFrom(words, line) {
+    this.skipDepth = 0;                 // if this line is wrong, its body is ignored up to 'end'
+    this.need("1.2", "'section NAME from BASE'", line);
+    if (words.length !== 4) throw new LomaError("E001", "usage: section NAME, or section NAME from BASE", line);
+    const base = this.song.sections.get(words[3]);
+    if (base === undefined) {
+      if (this.song.failed.section.has(words[3])) throw new Skip();
+      const [text, extra] = hint(words[3], this.song.sections.keys());
+      throw new LomaError("E004", "section '" + words[3] + "' is not defined (it must be defined before this line)." + text, line, extra);
+    }
+    const name = this.newName(words[1], "section", (n) => this.song.sections.has(n), line);
+    const bars = [];
+    const body = copyBody(base.body, bars);
+    this.copiedBars += bars.length;
+    if (this.copiedBars > MAX_BARS) throw new LomaError("E018", "the sections written with 'from' copy more than " + MAX_BARS + " bars", line);
+    this.section.body = body;
+    this.stack = [body];
+    this.variant = new Map(bars.map((bar) => [bar.number, bar]));
+    this.skipDepth = null;
+    this.song.sections.set(name, this.section);
+  }
+
+  // 'bar N CHORDS [options]' replaces bar N; 'bar N' alone replaces only the tracks written under it.
+  variantBar(words, line) {
+    this.closeBar();
+    this.skipBar = true;                // stays true if this line fails
+    if (words.length < 2 || !INT_FULL.test(words[1])) {
+      throw new LomaError("E001", "in a section written with 'from', a bar line gives the number of the bar it replaces: " +
+        "'bar N CHORDS' or 'bar N'", line);
+    }
+    const number = toInt(words[1], line);
+    const target = this.variant.get(number);
+    if (target === undefined) {
+      throw new LomaError("E004", "there is no bar " + number + " to replace (the section has " + this.variant.size + " bars)", line);
+    }
+    if (this.variantDone.has(number)) throw new LomaError("E001", "bar " + number + " is already replaced in this section", line);
+    this.variantDone.add(number);
+    const chords = [];
+    let options;
+    try {
+      options = this.barOptions(words.slice(1), line, chords);
+    } catch (e) {
+      if (e instanceof LomaError && words.slice(2).some((w) => w.startsWith("meter=")) &&
+          (this.variantLost === null || number < this.variantLost)) this.variantLost = number;
+      throw e;
+    }
+    if (chords.length > 0) {
+      target.chords = chords;
+      target.lenTicks = options.lenTicks;
+      target.tempo = options.tempo;
+      target.setMeter = options.meter;
+      target.setKey = options.key;
+      target.trackLines = [];
+      target.line = line;
+      this.partial = null;
+    } else if (words.length > 2) {
+      throw new LomaError("E001", "to change the options of bar " + number + " write its chords too: 'bar " + number + " CHORDS ...'", line);
+    } else {
+      this.partial = new Set();
+    }
+    this.bar = target;
+    this.skipBar = false;
+  }
+
+  // Meter and key in effect in each bar of a section written with 'from', as if it were written in full.
+  rescope() {
+    const bars = Array.from(this.variant.values()).sort((a, b) => a.number - b.number);
+    let meter = null, key = null;
+    for (const bar of bars) {
+      meter = bar.setMeter || meter;
+      key = bar.setKey || key;
+      bar.meter = meter;
+      bar.key = key;
+      if (this.variantLost !== null && bar.number >= this.variantLost) bar.uncertain = true;
+    }
   }
 
   cmdPlay(words, line) {
@@ -924,7 +1097,7 @@ class Parser {
   }
 
   cmdAt(code, line) {
-    const usage = "usage: at TICK TRACK PITCH d=TICKS [v=VEL] | at TICK TRACK ccN=V | at TICK TRACK bend=V | at TICK TRACK \"text\" | at TICK tempo=BPM | at TICK meter=N/D | at TICK key=K";
+    const usage = "usage: at TICK TRACK PITCH d=TICKS [v=VEL] | at TICK TRACK ccN=V | at TICK TRACK bend=V | at TICK TRACK program=N | at TICK TRACK \"text\" | at TICK tempo=BPM | at TICK meter=N/D | at TICK key=K";
     const m = /^at[ \t]+([0-9]+)[ \t]+([^]+)$/.exec(code);
     if (!m) throw new LomaError("E001", usage, line);
     const tick = toInt(m[1], line);
@@ -964,7 +1137,7 @@ class Parser {
     const ctl = this.control(sc);
     if (ctl !== null) {
       const [kind, num, a, b] = ctl;
-      this.need("1.0", "'at' with " + kind, line);
+      this.need(kind === "program" ? "1.2" : "1.0", "'at' with " + kind, line);
       if (b !== null || !sc.eof()) throw new LomaError("E001", usage, line);
       this.song.ats.push({ kind: kind, tick: tick, line: line, track: track, num: num, value: a });
       return;
@@ -1000,6 +1173,10 @@ class Parser {
 
   closeSection() {
     this.closeBar();
+    if (this.variant !== null) this.rescope();
+    this.variant = null;
+    this.partial = null;
+    this.skipDepth = null;
     this.section = null;
     this.stack = [];
     this.repeats = [];
@@ -1023,7 +1200,8 @@ class Parser {
     if (options.meter !== null) this.curMeter = options.meter;
     if (options.key !== null) this.curKey = options.key;
     this.bar = { isBar: true, chords: chords, lenTicks: options.lenTicks, tempo: options.tempo, trackLines: [], line: line,
-      number: this.barCount, meter: this.curMeter, key: this.curKey, uncertain: this.meterLost };
+      number: this.barCount, meter: this.curMeter, key: this.curKey, uncertain: this.meterLost,
+      setMeter: options.meter, setKey: options.key };
     this.stack[this.stack.length - 1].push(this.bar);
     this.skipBar = false;
   }
@@ -1123,6 +1301,10 @@ class Parser {
       throw new LomaError("E001", "track line before any 'bar'", line);
     }
     const track = this.trackByName(m[1], line);
+    if (this.partial !== null && !this.partial.has(track.index)) {
+      this.partial.add(track.index);    // 'bar N' without chords: the first line of a track drops its old lines
+      this.bar.trackLines = this.bar.trackLines.filter((tl) => tl.track !== track);
+    }
     const voice = this.bar.trackLines.filter((tl) => tl.track === track).length;
     if (voice > 0 && this.version < VERSIONS.get("1.1")) {
       throw new LomaError("E001", "track " + m[1] + " already has a line in this bar (several voices on one track need 'loma 1.1')", line);
@@ -1150,6 +1332,30 @@ class Parser {
 
   sectionLine(code, words, line) {
     const first = words[0];
+    const isEnd = first === "end" && words.length === 1;
+    if (this.skipDepth !== null) {      // the body of a 'section ... from' whose first line is wrong
+      if (first === "repeat") this.skipDepth += 1;
+      else if (isEnd) {
+        if (this.skipDepth > 0) this.skipDepth -= 1;
+        else this.closeSection();
+      }
+      return;
+    }
+    if (this.variant !== null && (first === "bar" || first === "repeat" || isEnd)) {
+      if (first === "bar") {
+        this.variantBar(words, line);
+      } else if (first === "repeat") {
+        this.closeBar();
+        this.skipBar = true;
+        this.extraEnds += 1;
+        throw new LomaError("E001", "a section written with 'from' cannot contain 'repeat': it only replaces bars with 'bar N ...'", line);
+      } else if (this.extraEnds > 0) {
+        this.extraEnds -= 1;
+      } else {
+        this.closeSection();
+      }
+      return;
+    }
     if (first === "end" && words.length === 1) {
       this.closeBar();
       if (this.stack.length > 1) {
@@ -1374,6 +1580,10 @@ class BarExpander {
       this.budget.add(0, 1, it.line);
       return [[tick, "lyric", { text: it.text }]];
     }
+    if (it.kind === "program") {
+      this.budget.add(0, 1, it.line);
+      return [[tick, "program", { program: it.a }]];
+    }
     this.budget.add(0, it.b === null ? 1 : floorDiv(it.dur + RAMP_STEP - 1, RAMP_STEP) + 1, it.line);
     const pairs = it.b === null ? [[tick, it.a]] : ramp(it.a, it.b, tick, it.dur);
     if (it.kind === "cc") return pairs.map(([t, v]) => [t, "cc", { controller: it.num, value: v }]);
@@ -1416,7 +1626,7 @@ class BarExpander {
     for (const it of part.items) {
       this.budget.element(it.line);
       const p = origin + cursor;
-      if (it.kind === "cc" || it.kind === "bend" || it.kind === "lyric") {
+      if (it.kind === "cc" || it.kind === "bend" || it.kind === "lyric" || it.kind === "program") {
         const ctl = this.controls(it, start + p);
         out.push({ kind: "ctl", pos: start + p, line: it.line, ctx: tctx, playIdx: playIdx, controls: ctl });
         continue;
@@ -1438,7 +1648,16 @@ class BarExpander {
       }
       this.budget.add(pitches.length, 0, it.line);
       pitches = pitches.map((x) => transposed(x, transpose, drums, it.line, tctx));
-      const notes = this.notes(tl, p, barLen, tctx, pitches, it.attrs || {}, noteAttrs);
+      let itemAttrs = it.attrs || {};
+      if ("grace" in itemAttrs) {         // the grace note follows the transposition of its note
+        itemAttrs = Object.assign({}, itemAttrs);
+        itemAttrs.grace = [transposed(itemAttrs.grace[0], transpose, drums, it.line, tctx), itemAttrs.grace[1]];
+        this.budget.add(1, 0, it.line);
+      }
+      if (itemAttrs.trill && (pitches[0] + itemAttrs.trill < 0 || pitches[0] + itemAttrs.trill > 127)) {
+        throw new LomaError("E006", "the trill reaches pitch " + (pitches[0] + itemAttrs.trill) + ", outside the MIDI range 0-127", it.line, tctx);
+      }
+      const notes = this.notes(tl, p, barLen, tctx, pitches, itemAttrs, noteAttrs);
       out.push({ kind: "note", pos: start + p, line: it.line, ctx: tctx, playIdx: playIdx, dur: it.dur, notes: notes, tie: it.tie, explicit: isExplicit(it) });
       cursor += it.dur;
     }
@@ -1756,12 +1975,36 @@ function compileSong(song) {
             c++;
           }
         } else if (cont[i] === null) {
-          for (const [pitch, m] of it.notes) {
-            const sounding = "d" in m ? m.d : Math.max(1, floorDiv(total[i] * GATE_PCT.get(m.a), 100));
-            const start = Math.max(0, it.pos + m.o);
-            resolved.push({ track: track, pitch: pitch, vel: m.v, start: start, end: start + sounding, on: c, off: c + 1, line: it.line, ctx: it.ctx });
-            c += 2;
+          const step = it.notes[0][1].arp;
+          let notes = it.notes;
+          if (step) {                     // rolled chord: from the lowest note, or from the highest
+            notes = notes.slice().sort((x, y) => (step < 0 ? y[0] - x[0] : x[0] - y[0]));
           }
+          notes.forEach(([pitch, m], rank) => {
+            const sounding = "d" in m ? m.d : Math.max(1, floorDiv(total[i] * GATE_PCT.get(m.a), 100));
+            let start = Math.max(0, it.pos + m.o);
+            const end = start + sounding;
+            if (step) start = Math.min(start + rank * Math.abs(step), end - 1);
+            let sounds = [[pitch, start, end]];
+            if (m.trill !== undefined) {  // an odd number of notes, so that it ends on the written one
+              let n = floorDiv(sounding, ORNAMENT_TICKS);
+              n -= 1 - (n % 2);
+              if (n >= 3) {
+                budget.add(n - 1, 0, it.line);
+                sounds = [];
+                for (let j = 0; j < n; j++) {
+                  sounds.push([pitch + (j % 2 ? m.trill : 0), start + j * ORNAMENT_TICKS, j === n - 1 ? end : start + (j + 1) * ORNAMENT_TICKS]);
+                }
+              }
+            }
+            if (rank === 0 && m.grace !== undefined && start > 0) {
+              sounds.unshift([m.grace[0], Math.max(0, start - m.grace[1]), start]);
+            }
+            for (const [p, s, e] of sounds) {
+              resolved.push({ track: track, pitch: p, vel: m.v, start: s, end: e, on: c, off: c + 1, line: it.line, ctx: it.ctx });
+              c += 2;
+            }
+          });
         }
       });
     }
@@ -1778,7 +2021,8 @@ function compileSong(song) {
       continue;
     }
     budget.add(0, 1, at.line);
-    const data = at.kind === "cc" ? { controller: at.num, value: at.value } : at.kind === "bend" ? { value: at.value } : { text: at.text };
+    const data = at.kind === "cc" ? { controller: at.num, value: at.value } : at.kind === "program" ? { program: at.value }
+      : at.kind === "bend" ? { value: at.value } : { text: at.text };
     events.push({ tick: at.tick, kind: at.kind, track: at.track.index, ch: at.track.ch, pitch: 0, seq: c, data: data });
     counters[at.track.index] = c + 1;
   }
@@ -1828,6 +2072,7 @@ function eventObject(e, trackNames) {
   if (e.kind === "note_on") return { ch: e.ch, pitch: e.pitch, tick: e.tick, track: track, type: e.kind, vel: e.data.vel };
   if (e.kind === "note_off") return { ch: e.ch, pitch: e.pitch, tick: e.tick, track: track, type: e.kind };
   if (e.kind === "cc") return { ch: e.ch, controller: e.data.controller, tick: e.tick, track: track, type: e.kind, value: e.data.value };
+  if (e.kind === "program") return { ch: e.ch, program: e.data.program, tick: e.tick, track: track, type: e.kind };
   return { ch: e.ch, tick: e.tick, track: track, type: e.kind, value: e.data.value };
 }
 
@@ -1865,6 +2110,7 @@ function encode(e, status) {
   if (e.kind === "note_on") return [0x90 | status, e.pitch, e.data.vel];
   if (e.kind === "note_off") return [0x80 | status, e.pitch, 0x40];
   if (e.kind === "cc") return [0xB0 | status, e.data.controller, e.data.value];
+  if (e.kind === "program") return [0xC0 | status, e.data.program];
   if (e.kind === "bend") {
     const value = e.data.value + 8192;
     return [0xE0 | status, value & 0x7F, value >> 7];
@@ -2019,8 +2265,18 @@ function exactBpm(us) {
   return [guess, false];
 }
 
-function metaText(raw) {
-  return new TextDecoder("utf-8").decode(Uint8Array.from(raw)).replace(/"/g, "'").replace(/[\n\r]/g, " ");
+// Text of a meta event as LOMA can write it; 'altered' is set when that is not the text of the file.
+function metaText(raw, altered) {
+  const bytes = Uint8Array.from(raw);
+  const cleaned = new TextDecoder("utf-8").decode(bytes).replace(/"/g, "'").replace(/[\n\r]/g, " ");
+  let same = false;
+  try {
+    same = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) === cleaned;
+  } catch (e) {
+    same = false;
+  }
+  if (!same) altered.changed = true;
+  return cleaned;
 }
 
 // MIDI bytes -> { source, warnings }. Every event becomes an 'at' statement at its exact tick,
@@ -2040,7 +2296,8 @@ function decompile(data) {
     return t;
   };
 
-  let title = null, end = 0;
+  let title = null, end = 0, programChanges = false;
+  const altered = { changed: false };   // set when a text of the file cannot be written as it is
   const meters = new Map(), keys = new Map();     // tick -> last signature written at that tick
   const tempos = new Map(), channels = new Map(), names = new Map(), lyrics = new Map(), openNotes = new Map();
   const silent = [];
@@ -2054,8 +2311,8 @@ function decompile(data) {
         dropped.add("system exclusive messages");
       } else if (kind === "meta") {
         if (a === 0x03) {
-          if (ti === 0 && fmt === 1) title = metaText(b);
-          else names.set(ti, metaText(b));
+          if (ti === 0 && fmt === 1) title = metaText(b, altered);
+          else names.set(ti, metaText(b, altered));
         } else if (a === 0x58 && b.length >= 2) {
           meters.set(t, [b[0], Math.pow(2, b[1])]);
         } else if (a === 0x59 && b.length >= 2) {
@@ -2063,7 +2320,7 @@ function decompile(data) {
         } else if (a === 0x51 && b.length === 3) {
           tempos.set(t, be(b, 0, 3));
         } else if (a === 0x05) {
-          const text = metaText(b);
+          const text = metaText(b, altered);
           if (text !== "") {
             if (!lyrics.has(ti)) lyrics.set(ti, []);
             lyrics.get(ti).push([t, seq, text]);
@@ -2074,7 +2331,8 @@ function decompile(data) {
       } else {
         hasChannelEvent = true;
         const ch = (a & 0x0F) + 1, hi = a & 0xF0;
-        if (!channels.has(ch)) channels.set(ch, { ch: ch, track: ti, program: null, notes: [], others: [] });
+        const first = !channels.has(ch);
+        if (first) channels.set(ch, { ch: ch, track: ti, program: null, notes: [], others: [] });
         const info = channels.get(ch);
         const noteKey = ch * 128 + b[0];
         if (hi === 0x90 && b[1] > 0) {
@@ -2092,8 +2350,12 @@ function decompile(data) {
         } else if (hi === 0xE0) {
           info.others.push([t, ti, seq, "bend=" + ((b[1] * 128 + b[0]) - 8192)]);
         } else if (hi === 0xC0) {
-          if (info.program === null) info.program = b[0];
-          else if (info.program !== b[0]) dropped.add("program changes after the first one");
+          if (first && ch !== 10 && t === 0) {    // a melodic channel that starts with its program at tick 0
+            info.program = b[0];
+          } else {
+            info.others.push([t, ti, seq, "program=" + b[0]]);
+            programChanges = true;
+          }
         } else {
           dropped.add("aftertouch messages");
         }
@@ -2150,7 +2412,7 @@ function decompile(data) {
   const keyAts = byTick(keys).filter((t) => keyNameOf(keys.get(t)) !== null).map((t) => [t, keyNameOf(keys.get(t))]);
   if (meterAts.length < meters.size) dropped.add("unsupported time signatures");
   if (keyAts.length < keys.size) dropped.add("invalid key signature");
-  const out = [meterAts.length > 0 || keyAts.length > 0 ? "loma 1.1" : "loma 1.0"];
+  const out = [programChanges ? "loma 1.2" : meterAts.length > 0 || keyAts.length > 0 ? "loma 1.1" : "loma 1.0"];
   if (title !== null) out.push('title "' + title + '"');
   if (!tempos.has(0)) {
     warnings.push("no tempo at tick 0: 120 BPM assumed");
@@ -2185,13 +2447,20 @@ function decompile(data) {
     return name;
   };
   for (const [, wanted, ch] of decl) {
+    let name;
     if (ch === null || ch === 10) {
-      trackNames.set(10, unique(wanted, "drumkit"));
-      out.push("track " + trackNames.get(10) + " drums");
+      name = unique(wanted, "drumkit");
+      trackNames.set(10, name);
+      out.push("track " + name + " drums");
     } else {
-      trackNames.set(ch, unique(wanted, "ch" + ch));
-      out.push("track " + trackNames.get(ch) + " ch=" + ch + " program=" + (channels.get(ch).program || 0));
+      name = unique(wanted, "ch" + ch);
+      trackNames.set(ch, name);
+      out.push("track " + name + " ch=" + ch + " program=" + (channels.get(ch).program || 0));
+      if (channels.get(ch).program === null) {
+        warnings.push("channel " + ch + " does not start with a program change at tick 0: program 0 is written there");
+      }
     }
+    if (name !== wanted) warnings.push("track name " + (wanted ? "'" + wanted + "'" : "(none)") + " cannot be kept: '" + name + "' used");
   }
   out.push("", "section main");
   if (end > 0) out.push("  bar C len=/#" + end);
@@ -2229,6 +2498,7 @@ function decompile(data) {
     for (const line of lines) out.push(line[3]);
   }
   for (const what of Array.from(dropped).sort()) warnings.push("not representable in LOMA, dropped: " + what);
+  if (altered.changed) warnings.push("some text was changed: LOMA text cannot hold double quotes, line breaks or invalid UTF-8");
   return { source: out.join("\n") + "\n", warnings: warnings };
 }
 

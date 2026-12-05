@@ -1,0 +1,35 @@
+loma 1.2
+tempo 120
+meter 4/4
+track P ch=1 program=0
+track K drums
+section a
+  bar C
+    P: C4/1
+  bar C
+    P: C4/1
+end
+section b from a oops
+  bar 1 Zz
+    P: H4/1
+end
+section c from b
+  bar 1 C
+    P: C4/2
+end
+section d from a
+  bar 1 C meter=9/9
+    P: C4/2
+  bar 2
+    P: C4/2
+end
+section e from a
+  bar 2 C
+    P: C4/2
+  bar 1 Zz
+    P: C4/2
+end
+play b
+play c
+play d
+play e

@@ -1,0 +1,41 @@
+loma 1.2
+tempo 120
+meter 4/4
+track P ch=1 program=0
+track K drums
+pattern p base=3 dur=/4 : 1{trill} 3
+section a
+  bar C
+    P: C4/1{arp}
+  bar C
+    P: [C4 E4]/1{trill}
+  bar C
+    P: C4/1{trill=0}
+  bar C
+    P: C4/1{trill=13}
+  bar C
+    P: [C4 E4]/1{arp=0}
+  bar C
+    P: [C4 E4]/1{arp=481}
+  bar C
+    P: C4/1{grace=}
+  bar C
+    P: C4/1{grace}
+  bar C
+    P{trill}: C4/1
+  bar C
+    P: [C4{grace=B3} E4]/1
+  bar C
+    K: snare/1{trill=2}
+  bar C
+    P: C4/1{trill=x}
+  bar C
+    P: C4/1{grace=B3/5}
+  bar C
+    P: C4/1{grace=kick}
+  bar C
+    P: r/1{trill}
+  bar C
+    P: C4/1{trill arp}
+end
+play a

@@ -1,4 +1,4 @@
-# LOMA 1.0 conformance suite
+# LOMA conformance suite
 
 *English · [Italiano](README.it.md)*
 

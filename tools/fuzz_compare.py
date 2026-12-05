@@ -58,7 +58,8 @@ NOISE = list(" \t/{}[]()|~#=>:*\"+-.,0123456789abcdrxmvotCEG") + ["\n", "è", "e
 class Gen:
     def __init__(self, rng):
         self.r = rng
-        self.allow = {2: True, 3: True, 10: True, 11: True}
+        self.allow = {2: True, 3: True, 10: True, 11: True, 12: True}
+        self.info = []
         self.cur_len = 1920
         self.drums_now = False
 
@@ -111,6 +112,8 @@ class Gen:
 
     def pitch(self, drums):
         if drums:
+            if self.chance(0.25) and self.has(12):
+                return self.pick(["clap", "rim", "cowbell", "ftom", "phat", "triangle", "kick2", "tamb", "splash"])
             return "m%d" % self.r.randint(27, 90) if self.chance(0.1) and self.has(10) else self.pick(DRUMS)
         if self.chance(0.05) and self.has(10):
             return "m%d" % self.r.randint(0, 130 if self.chance(0.02) else 127)
@@ -119,6 +122,8 @@ class Gen:
     def control(self):
         if not self.has(2):
             return self.pick(["pedal+", "pedal-"])
+        if self.chance(0.12) and self.has(12):
+            return "program=%d" % self.r.randint(0, 127 if self.chance(0.97) else 130)
         kind = self.r.randrange(7 if self.has(10) else 5)
         if kind == 0:
             return "cc%d=%d" % (self.r.randint(0, 127), self.r.randint(0, 127))
@@ -153,16 +158,16 @@ class Gen:
                 names = self.r.sample(DRUMS, count) if drums else ["%s%d" % (x, self.r.randint(2, 6)) for x in self.r.sample("CDEFGAB", count)]
                 if self.chance(0.02):
                     names.append(names[0])      # duplicate on purpose
-                toks.append("[%s]/%s%s%s" % (" ".join(x + self.attrs() for x in names), spec, tie, self.attrs()))
+                toks.append("[%s]/%s%s%s" % (" ".join(x + self.attrs() for x in names), spec, tie, self.ornament(False, drums)))
             elif kind < 0.38 and not drums and self.has(3):
-                toks.append("*%s/%s%s%s" % (self.pick(["vo", "vs", "nope"] if self.chance(0.03) else ["vo", "vs"]), spec, tie, self.attrs()))
+                toks.append("*%s/%s%s%s" % (self.pick(["vo", "vs", "nope"] if self.chance(0.03) else ["vo", "vs"]), spec, tie, self.ornament(False, drums)))
             else:
                 name = self.pitch(drums)
                 toks.append("%s/%s%s" % (name, spec, tie))
                 if self.chance(0.7):
                     last = (len(toks) - 1, name)
                 else:
-                    toks[-1] += self.attrs()
+                    toks[-1] += self.ornament(True, drums)
         return toks
 
     def chord(self):
@@ -191,6 +196,76 @@ class Gen:
             body += "/" + self.pick(self.durs)
         return body + (self.attrs() if body[0] != "r" else "")
 
+    def ornament(self, single, drums):
+        """Attributes of a note or chord, sometimes with an ornament (mostly a fitting one)."""
+        base = self.attrs()
+        if not (self.chance(0.15) and self.has(12)):
+            return base
+        fits = self.chance(0.95)
+        kind = self.pick(["grace", "trill" if single == fits else "arp", "trill" if single == fits else "arp"])
+        if kind == "grace":
+            orn = "grace=" + (self.pitch(drums) if self.chance(0.97) else self.pick(["", "H9", "C4/"]))
+            if self.chance(0.3):
+                orn += "/" + self.pick(["16", "32", "#20", "8t", "#0"] if self.chance(0.1) else ["16", "32", "#20", "8t"])
+        elif kind == "trill":
+            orn = "trill" if drums or self.chance(0.5) else "trill=%d" % self.pick([1, 2, 2, 3, -1, -2, 12, 0, 13] if self.chance(0.1) else [1, 2, 2, 3, -1, -2, 12])
+        else:
+            orn = "arp" if self.chance(0.5) else "arp=%d" % self.pick([10, 30, 60, -30, 480, 0, 481] if self.chance(0.1) else [10, 30, 60, -30, 480])
+        return "{%s}" % (base[1:-1] + " " + orn).strip()
+
+    def track_lines(self, n, length, tracks, indent, out):
+        lines = []
+        for name, drums in tracks:
+            if self.chance(0.25):
+                continue
+            lines.append((name, drums))
+            while self.chance(0.2) and self.has(11):   # another voice on the same track
+                lines.append((name, drums))
+        if lines and self.chance(0.2):
+            self.r.shuffle(lines)
+        for name, drums in lines:
+            prefix = "%s  %s%s: " % (indent, name, self.attrs(True))
+            if n > 1 and self.chance(0.35) and length % n == 0 and self.has(2):
+                parts = []
+                for _ in range(n if self.chance(0.97) else n + 1):
+                    if not drums and self.chance(0.3) and ((length // n) % self.plen == 0 or self.chance(0.03)):
+                        parts.append("use " + self.pick(["pa", "pb", "pc", "pa,pb", "nope"] if self.chance(0.1) else ["pa", "pb", "pc"]))
+                    else:
+                        parts.append(" ".join(self.content(length // n, drums)))
+                sep = " |\n%s      " % indent if self.chance(0.3) else " | "
+                out.append(prefix + sep.join(parts))
+            elif not drums and self.chance(0.3) and length % n == 0 and ((length // n) % self.plen == 0 or self.chance(0.03)):
+                out.append(prefix + "use " + self.pick(["pa", "pb", "pc", "pb,pa", "pc,pc,pa"] if self.has(2) else ["pa", "pb", "pc"]))
+            else:
+                toks = self.content(length, drums)
+                if len(toks) > 1 and self.chance(0.15) and self.has(2):
+                    cut = self.r.randint(0, len(toks))
+                    out.append(prefix + " ".join(toks[:cut]))
+                    out.append(indent + "      " + " ".join(toks[cut:]))
+                else:
+                    out.append(prefix + " ".join(toks))
+
+    def variant(self, name, base, info, tracks, out):
+        """'section NAME from BASE' that replaces some bars of a section already written."""
+        out.append("section %s from %s" % (name, base if self.chance(0.97) else "nope"))
+        numbers = list(range(1, len(info) + 1))
+        self.r.shuffle(numbers)
+        for number in numbers[:self.r.randint(0, 3)]:
+            n, length, options = info[number - 1]
+            if self.chance(0.03):
+                number = self.pick([0, len(info) + 1, numbers[0]])
+            if self.chance(0.5):                # only some tracks
+                out.append("  bar %d" % number)
+            else:                               # the whole bar, with the options that keep its length
+                if self.chance(0.3):
+                    n = self.pick([1, 2])
+                out.append("  bar %d %s%s" % (number, " ".join(self.chord() for _ in range(n)), options if self.chance(0.95) else ""))
+            self.track_lines(n, length, tracks, "  ", out)
+        if self.chance(0.02):
+            out.append("  repeat 2")
+            out.append("  end")
+        out.append("end")
+
     def bars(self, meter_len, tracks, depth, out, indent):
         for _ in range(self.r.randint(1, 3)):
             if depth < 2 and self.chance(0.15) and self.has(2):
@@ -200,9 +275,11 @@ class Gen:
                 continue
             n = self.pick([1, 1, 1, 2, 2, 3, 4])
             head = "%sbar %s" % (indent, " ".join(self.chord() for _ in range(n)))
+            options = ""                        # what a replacement of this bar must repeat to keep the lengths
             if self.chance(0.12) and self.has(11):          # the meter changes from this bar to the end of the section
                 num, den = self.pick([(4, 4), (3, 4), (6, 8), (2, 4), (5, 8), (3, 4)] if self.chance(0.97) else [(0, 4), (3, 5), (65, 4)])
                 head += " meter=%d/%d" % (num, den)
+                options += " meter=%d/%d" % (num, den)
                 if 1 <= num <= 64 and den in (1, 2, 4, 8, 16, 32, 64):
                     self.cur_len = num * (1920 // den)
             if self.chance(0.08) and self.has(11):
@@ -211,47 +288,20 @@ class Gen:
             if self.chance(0.1):
                 spec = self.pick(self.durs + ["#%d" % self.r.randint(1, 3000)])
                 head += " len=/" + spec
+                options += " len=/" + spec
                 length = duration_ticks(spec)
             if self.chance(0.15):
                 head += " tempo=%d" % self.r.randint(4, 400)
                 if self.chance(0.6):
                     head += ">%d" % self.r.randint(4, 400)
             out.append(head)
-            lines = []
-            for name, drums in tracks:
-                if self.chance(0.25):
-                    continue
-                lines.append((name, drums))
-                while self.chance(0.2) and self.has(11):   # another voice on the same track
-                    lines.append((name, drums))
-            if lines and self.chance(0.2):
-                self.r.shuffle(lines)
-            for name, drums in lines:
-                prefix = "%s  %s%s: " % (indent, name, self.attrs(True))
-                if n > 1 and self.chance(0.35) and length % n == 0 and self.has(2):
-                    parts = []
-                    for _ in range(n if self.chance(0.97) else n + 1):
-                        if not drums and self.chance(0.3) and ((length // n) % self.plen == 0 or self.chance(0.03)):
-                            parts.append("use " + self.pick(["pa", "pb", "pc", "pa,pb", "nope"] if self.chance(0.1) else ["pa", "pb", "pc"]))
-                        else:
-                            parts.append(" ".join(self.content(length // n, drums)))
-                    sep = " |\n%s      " % indent if self.chance(0.3) else " | "
-                    out.append(prefix + sep.join(parts))
-                elif not drums and self.chance(0.3) and length % n == 0 and ((length // n) % self.plen == 0 or self.chance(0.03)):
-                    out.append(prefix + "use " + self.pick(["pa", "pb", "pc", "pb,pa", "pc,pc,pa"] if self.has(2) else ["pa", "pb", "pc"]))
-                else:
-                    toks = self.content(length, drums)
-                    if len(toks) > 1 and self.chance(0.15) and self.has(2):
-                        cut = self.r.randint(0, len(toks))
-                        out.append(prefix + " ".join(toks[:cut]))
-                        out.append(indent + "      " + " ".join(toks[cut:]))
-                    else:
-                        out.append(prefix + " ".join(toks))
+            self.info.append((n, length, options))
+            self.track_lines(n, length, tracks, indent, out)
 
     def song(self):
-        version = self.pick(["0.1", "0.2", "0.3", "1.0", "1.0", "1.1", "1.1", "1.1"])
-        rank = {"0.1": 1, "0.2": 2, "0.3": 3, "1.0": 10, "1.1": 11}[version]
-        self.allow = {r: rank >= r or self.chance(0.05) for r in (2, 3, 10, 11)}   # sometimes too new: E020
+        version = self.pick(["0.1", "0.2", "0.3", "1.0", "1.0", "1.1", "1.1", "1.2", "1.2", "1.2", "1.2"])
+        rank = {"0.1": 1, "0.2": 2, "0.3": 3, "1.0": 10, "1.1": 11, "1.2": 12}[version]
+        self.allow = {r: rank >= r or self.chance(0.05) for r in (2, 3, 10, 11, 12)}   # sometimes too new: E020
         out = ["loma " + version]
         if self.chance(0.5):
             out.append('title "%s"' % self.pick(["Test", "È qui", "a # b"]))
@@ -285,13 +335,20 @@ class Gen:
             out.append("voicing vs base=3 : 0 7 10")
             out.append("voicing vo base=%d : %s" % (self.r.randint(2, 4), " ".join(sorted(set(self.pick(["1", "3", "5", "8", "10", "0", "5-", "12"] + (["7"] if self.chance(0.05) else [])) for _ in range(self.r.randint(1, 4)))))))
         meter_len = num * (1920 // den)
-        names = []
+        names, infos = [], {}
         for i in range(self.r.randint(1, 3)):
             names.append("s%d" % i)
             out.append("section s%d" % i)
             self.cur_len = meter_len                # every section starts in the meter of the header
+            self.info = []
             self.bars(meter_len, tracks, 0, out, "  ")
+            infos[names[-1]] = self.info
             out.append("end")
+            if self.chance(0.3) and self.has(12):
+                base = self.pick(names)
+                names.append("v%d" % i)
+                self.variant(names[-1], base, infos[base], tracks, out)
+                infos[names[-1]] = infos[base]  # an approximation: good enough for a variant of a variant
         for _ in range(self.r.randint(1, 3)):
             line = "play " + self.pick(names + ["nope"] if self.chance(0.05) else names)
             if self.chance(0.3):
@@ -304,6 +361,8 @@ class Gen:
             note = "%s d=%d v=%d" % (self.pitch(drums), self.r.randint(1, 2000), self.r.randint(1, 127))
             what = self.pick([note, "cc%d=%d" % (self.r.randint(0, 127), self.r.randint(0, 127)),
                               "bend=%d" % self.r.randint(-8192, 8191), '"la la"']) if self.has(10) else note
+            if self.chance(0.15) and self.has(12):
+                what = "program=%d" % self.r.randint(0, 127)
             out.append("at %d %s %s" % (self.r.randint(0, 20000), name, what))
         if self.chance(0.2) and self.has(10):
             out.append("at %d tempo=%d" % (self.r.randint(0, 9000), self.r.randint(4, 400)))

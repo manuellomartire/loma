@@ -6,7 +6,7 @@ Per track:  expand -> attributes -> ties -> sounding length -> offset
 from .errors import LomaError, LomaErrors
 from .events import Event, sort_events
 from .model import (Bar, MAX_TICK, MAX_NOTES, MAX_CONTROLS, MAX_BARS, MAX_ELEMENTS, DEFAULT_VEL,
-                    GATE_PCT, BASS_TONE, WHOLE, PPQ, RAMP_STEP)
+                    GATE_PCT, BASS_TONE, WHOLE, PPQ, RAMP_STEP, ORNAMENT_TICKS)
 from .util import floor_div, duration_name, hint
 
 
@@ -158,6 +158,9 @@ class BarExpander:
         if it.kind == "lyric":
             self.budget.add(0, 1, it.line)
             return [(tick, "lyric", {"text": it.text})]
+        if it.kind == "program":
+            self.budget.add(0, 1, it.line)
+            return [(tick, "program", {"program": it.a})]
         count = 1 if it.b is None else (it.dur + RAMP_STEP - 1) // RAMP_STEP + 1
         self.budget.add(0, count, it.line)
         pairs = [(tick, it.a)] if it.b is None else list(ramp(it.a, it.b, tick, it.dur))
@@ -197,7 +200,7 @@ class BarExpander:
         for it in part.items:
             self.budget.element(it.line)
             p = origin + cursor
-            if it.kind in ("cc", "bend", "lyric"):
+            if it.kind in ("cc", "bend", "lyric", "program"):
                 ctl = self.controls(it, start + p)
                 out.append(RItem("ctl", start + p, it.line, tctx, play_idx, controls=ctl))
                 continue
@@ -216,7 +219,15 @@ class BarExpander:
                 note_attrs = [n[1] for n in it.notes]
             self.budget.add(len(pitches), 0, it.line)
             pitches = [transposed(x, transpose, drums, it.line, tctx) for x in pitches]
-            notes = self.notes(tl, p, bar_len, tctx, pitches, it.attrs or {}, note_attrs)
+            item_attrs = it.attrs or {}
+            if "grace" in item_attrs:           # the grace note follows the transposition of its note
+                item_attrs = dict(item_attrs)
+                item_attrs["grace"] = (transposed(item_attrs["grace"][0], transpose, drums, it.line, tctx), item_attrs["grace"][1])
+                self.budget.add(1, 0, it.line)
+            if item_attrs.get("trill") and not 0 <= pitches[0] + item_attrs["trill"] <= 127:
+                raise LomaError("E006", "the trill reaches pitch %d, outside the MIDI range 0-127" % (pitches[0] + item_attrs["trill"]),
+                                it.line, **tctx)
+            notes = self.notes(tl, p, bar_len, tctx, pitches, item_attrs, note_attrs)
             out.append(RItem("note", start + p, it.line, tctx, play_idx, dur=it.dur, notes=notes,
                              tie=it.tie, explicit=it.explicit))
             cursor += it.dur
@@ -485,12 +496,30 @@ def compile_song(song):
                         events.append(Event(tick, kind, track.index, track.ch, 0, c, data))
                         c += 1
                 elif cont[i] is None:
-                    for pitch, m in it.notes:
+                    notes, step = it.notes, it.notes[0][1].get("arp")
+                    if step:                    # rolled chord: from the lowest note, or from the highest
+                        notes = sorted(notes, key=lambda n: n[0], reverse=step < 0)
+                    for rank, (pitch, m) in enumerate(notes):
                         sounding = m["d"] if "d" in m else max(1, total[i] * GATE_PCT[m["a"]] // 100)
                         start = max(0, it.pos + m["o"])
-                        resolved.append({"track": track, "pitch": pitch, "vel": m["v"], "start": start,
-                                         "end": start + sounding, "on": c, "off": c + 1, "line": it.line, "ctx": it.ctx})
-                        c += 2
+                        end = start + sounding
+                        if step:
+                            start = min(start + rank * abs(step), end - 1)
+                        sounds = [(pitch, start, end)]
+                        trill = m.get("trill")
+                        if trill is not None:   # an odd number of notes, so that it ends on the written one
+                            n = sounding // ORNAMENT_TICKS
+                            n -= 1 - n % 2
+                            if n >= 3:
+                                budget.add(n - 1, 0, it.line)
+                                sounds = [(pitch + (trill if j % 2 else 0), start + j * ORNAMENT_TICKS,
+                                           end if j == n - 1 else start + (j + 1) * ORNAMENT_TICKS) for j in range(n)]
+                        if rank == 0 and "grace" in m and start > 0:
+                            sounds.insert(0, (m["grace"][0], max(0, start - m["grace"][1]), start))
+                        for p, s, e in sounds:
+                            resolved.append({"track": track, "pitch": p, "vel": m["v"], "start": s,
+                                             "end": e, "on": c, "off": c + 1, "line": it.line, "ctx": it.ctx})
+                            c += 2
         counters[track.index] = c
     for at in song.ats:                         # 'at' events are numbered last, in file order
         if at.kind in ("tempo", "meter", "key"):
@@ -506,6 +535,8 @@ def compile_song(song):
         budget.add(0, 1, at.line)
         if at.kind == "cc":
             data = {"controller": at.num, "value": at.value}
+        elif at.kind == "program":
+            data = {"program": at.value}
         elif at.kind == "bend":
             data = {"value": at.value}
         else:

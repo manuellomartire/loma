@@ -1,0 +1,19 @@
+loma 1.2
+tempo 120
+meter 4/4
+track P ch=1 program=0
+track K drums
+section a
+  bar C
+    P: G9/1{trill}
+  bar C
+    P: C4/1{grace=G9}
+  bar C
+    P: C4/1{grace=C9}
+  bar C
+    P: C0/1{trill=-12}
+  bar C
+    P: C9/1{grace=A9}
+end
+play a
+play a transpose=+12

@@ -1,0 +1,52 @@
+loma 1.2
+title "Serenata"
+tempo 76
+meter 3/4
+key G
+
+track Gtr ch=1 program=24          # nylon guitar; it becomes a harp in the last section
+track Vln ch=2 program=40
+track Perc drums
+
+pattern pick base=3 dur=/8 : 1 5 8 5 10 5
+
+section verse
+  bar G
+    Vln{v=74}: B4/4{grace=A4} D5/2
+    Gtr{v=56}: use pick
+    Perc{v=40}: maracas/4 r/2
+  bar Em
+    Vln{v=74}: G4/4 B4/2{a=leg}
+    Gtr{v=56}: use pick
+    Perc{v=40}: maracas/4 r/2
+  bar C D
+    Vln{v=70>86}: E5/4. | F#5/4.{trill=1}
+    Gtr{v=56}: [C3 G3 E4]/4.{arp} | [D3 A3 F#4]/4.{arp}
+    Perc{v=40}: maracas/4. | tamb/4.
+  bar G
+    Vln{v=78}: G5/2.{a=leg}
+    Gtr{v=56}: use pick
+    Perc{v=44}: triangle/2.
+end
+
+section verse2 from verse          # the same accompaniment, the violin answers an octave lower
+  bar 1
+    Vln{v=66}: D4/4 G4/2{grace=F#4}
+  bar 3
+    Vln{v=66>80}: C5/4. | A4/4.{trill}
+  bar 4 G tempo=76>60                # the whole bar is new: a slower ending
+    Vln{v=70}: G4/2.{a=leg}
+    Gtr{v=60}: [G2 D3 G3 B3 D4]/2.{arp=45 a=leg}
+    Perc{v=40}: triangle/2.{trill}
+end
+
+section coda from verse2
+  bar 4 G tempo=60
+    Vln{v=60}: [G4 B4]/2.{a=leg}
+    Gtr{v=64}: program=46 [G2 D3 G3 B3 D4 G4]/2.{arp=60 a=leg grace=F#2}
+end
+
+play verse
+play verse2
+play verse
+play coda

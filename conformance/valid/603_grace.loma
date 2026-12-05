@@ -1,0 +1,24 @@
+loma 1.2
+tempo 120
+meter 4/4
+track P ch=1 program=0
+track K drums
+
+section a
+  bar C
+    P: C5/4{grace=B4} D5/4{grace=E5} E5/4{grace=D5/16 v=100} F5/4{grace=F5/#10 a=stac}
+    K: snare/4{grace=snare} snare/4{grace=snare/#25} kick/4 clap/4{grace=m60}
+  bar C
+    P: G5/2{grace=F#5 o=-20} [C4 E4 G4]/2{grace=B3}
+    K: snare/1{grace=kick/8}
+  bar C
+    P: r/4 C5/4{grace=m59/4} C5/4{grace=C5} C5/4~
+    K: r/1
+  bar C
+    P: C5/4 D5/2.{grace=C5/#1}
+    K: r/1
+end
+
+play a
+play a transpose=-12
+at 0 P C2 d=30

@@ -43,7 +43,7 @@ Try it online: **https://manuellomartire.github.io/loma/**
 
 `docs/index.html` is a web page that runs entirely in the browser: paste or edit LOMA, press Compile (or Ctrl/⌘+Enter), read the errors next to their lines (and copy them for the AI that wrote the file), play the result on a piano roll, download the MIDI file, open a `.mid` file to turn it into LOMA, or copy a link that contains the piece. It embeds the JavaScript compiler, so there is no server. It is published with GitHub Pages: in a fork, choose the `docs` folder of the main branch in the repository settings.
 
-The sound comes from a small synthesizer inside the page, not from real instruments. After changing `js/loma.js`, the examples or `docs/playground.src.html`, rebuild the page with `python3 tools/build_web.py`.
+On the published page the melodic instruments are recordings: single notes of the FluidR3_GM sound font (CC BY 3.0), loaded from gleitz.github.io only when a piece needs them. Drums, any instrument that cannot be loaded, and the page when it is embedded in another site use a small synthesizer inside the page. "Download WAV" saves the audio you hear; unlike the MIDI file, the audio is not guaranteed to be identical byte for byte. After changing `js/loma.js`, the examples or `docs/playground.src.html`, rebuild the page with `python3 tools/build_web.py`.
 
 ## Usage
 
@@ -67,6 +67,18 @@ E005 line 9: unknown chord 'Cmaj'. Did you mean 'C'?
 E003 line 14 bar 2 (Ab) track RH: bar length mismatch. Expected 1920 ticks, got 1680. Missing 240 ticks (= /8).
 ```
 
+## Choosing your own sounds: FL Studio and other DAWs
+
+A `.mid` file holds the notes, not the sounds: every music program opens it and lets you choose the instrument of each track. LOMA writes one MIDI track for each `track`, with its name. In FL Studio:
+
+1. Choose *File > Import > MIDI file* and pick the file, or drag it onto the FL Studio desktop.
+2. In the *Import MIDI data* window turn on *Start new project* and *Create one channel per track*.
+3. *Channel type*: *FLEX* gives every track a General MIDI sound that is ready to play; *MIDI Out* leaves the channels empty, to link to your own plugins.
+4. Turn on *Import time signatures* if the piece changes meter, and leave *Realign events* off.
+5. Press *Accept* and replace the instrument of each channel with the sound you want.
+
+Check that the tempo of the project is the one of the piece. Pedal and other controllers may need to be imported separately, from the Event Editor. LOMA does not write `.flp` project files: the format is not public, and a project that cannot be checked in FL Studio would be worse than a MIDI file that always opens. The other DAWs (Ableton Live, Logic, GarageBand, Reaper, Cubase, MuseScore) open the same file, usually by dragging it into an empty project.
+
 ## What is in the repository
 
 | Folder | Content |
@@ -74,11 +86,11 @@ E003 line 14 bar 2 (Ab) track RH: bar length mismatch. Expected 1920 ticks, got 
 | `loma/` | Reference compiler in Python: parser, expansion, events, MIDI writer, decompiler, command line |
 | `js/` | Second implementation in JavaScript (Node.js and browser), used to check conformance |
 | `docs/` | The playground web page: `index.html` is self-contained and can be served with GitHub Pages |
-| `conformance/` | Conformance suite: 102 valid files with the expected bytes, 126 files with the expected errors, and the program that compares them |
+| `conformance/` | Conformance suite: 108 valid files with the expected bytes, 136 files with the expected errors, and the program that compares them |
 | `spec/` | EBNF grammar |
 | `tests/` | Automated tests |
 | `tools/` | Regeneration of the suite, comparison of the two implementations on random files, build of the web page |
-| `examples/` | Example pieces, including `showcase.loma`, which uses every construct of 1.0, and `carillon.loma` for 1.1 |
+| `examples/` | Example pieces, including `showcase.loma`, which uses every construct of 1.0, `carillon.loma` for 1.1 and `serenata.loma` for 1.2 |
 | `experiment/` | Material for the experiment with several AIs: assignment, collection of the files, measurements |
 | `editors/vscode/` | Syntax highlighting for Visual Studio Code |
 
@@ -93,7 +105,7 @@ python3 tools/fuzz_compare.py --count 5000                  # random files: Pyth
 
 What is verified:
 
-- **Same bytes from two implementations.** The Python and the JavaScript compilers produce the same events and the same bytes on all 228 cases of the suite and on thousands of randomly generated files, valid and invalid.
+- **Same bytes from two implementations.** The Python and the JavaScript compilers produce the same events and the same bytes on all 244 cases of the suite and on thousands of randomly generated files, valid and invalid.
 - **Bytes worked out by hand.** The minimal file in [SPEC.md §16.1](SPEC.md#161-example-with-the-expected-bytes) was computed by hand from the specification and matches the output.
 - **Round trip.** Every MIDI file of the suite, decompiled and compiled again, comes back identical.
 
@@ -120,6 +132,7 @@ What is **not** verified:
 | MIDI to LOMA, lyrics, syntax highlighting | Done |
 | Compiler 1.1 — errors in one round, suggestions, playground links | Done |
 | Language 1.1 — meter and key changes, several voices on one track | Done |
+| Language 1.2 — section variants, ornaments, program changes, all General MIDI percussion | Done |
 
 ## Contributing
 

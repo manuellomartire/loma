@@ -59,6 +59,19 @@ def decompile(data):
         return t
 
     title = None
+    program_changes = False
+    altered = []                      # filled when a text of the file cannot be written as it is
+
+    def text(raw):
+        cleaned = _text(raw)
+        try:
+            same = raw.decode("utf-8") == cleaned
+        except UnicodeDecodeError:
+            same = False
+        if not same:
+            altered.append(True)
+        return cleaned
+
     meters, keys = {}, {}             # tick -> last signature written at that tick
     tempos, channels, names, lyrics = {}, {}, {}, {}
     silent, open_notes = [], {}
@@ -74,9 +87,9 @@ def decompile(data):
             elif kind == "meta":
                 if a == 0x03:
                     if ti == 0 and fmt == 1:
-                        title = _text(b)
+                        title = text(b)
                     else:
-                        names[ti] = _text(b)
+                        names[ti] = text(b)
                 elif a == 0x58 and len(b) >= 2:
                     meters[t] = (b[0], 1 << b[1])
                 elif a == 0x59 and len(b) >= 2:
@@ -84,13 +97,15 @@ def decompile(data):
                 elif a == 0x51 and len(b) == 3:
                     tempos[t] = int.from_bytes(b, "big")
                 elif a == 0x05:
-                    if _text(b):
-                        lyrics.setdefault(ti, []).append((t, seq, _text(b)))
+                    words = text(b)
+                    if words:
+                        lyrics.setdefault(ti, []).append((t, seq, words))
                 elif a != 0x2F:
                     dropped.add("meta event 0x%02X" % a)
             else:
                 has_channel_event = True
                 ch, hi = (a & 0x0F) + 1, a & 0xF0
+                first = ch not in channels
                 info = channels.setdefault(ch, _Channel(ch, ti))
                 if hi == 0x90 and b[1] > 0:
                     open_notes.setdefault((ch, b[0]), []).append((t, b[1], seq, ti))
@@ -106,10 +121,11 @@ def decompile(data):
                 elif hi == 0xE0:
                     info.others.append((t, ti, seq, "bend=%d" % ((b[1] << 7 | b[0]) - 8192)))
                 elif hi == 0xC0:
-                    if info.program is None:
+                    if first and ch != 10 and t == 0:     # a melodic channel that starts with its program at tick 0
                         info.program = b[0]
-                    elif info.program != b[0]:
-                        dropped.add("program changes after the first one")
+                    else:
+                        info.others.append((t, ti, seq, "program=%d" % b[0]))
+                        program_changes = True
                 else:
                     dropped.add("aftertouch messages")
         if not has_channel_event and (ti > 0 or fmt == 0):
@@ -148,7 +164,7 @@ def decompile(data):
         dropped.add("unsupported time signatures")
     if len(key_ats) < len(keys):
         dropped.add("invalid key signature")
-    out = ["loma 1.1" if meter_ats or key_ats else "loma 1.0"]
+    out = ["loma 1.2" if program_changes else "loma 1.1" if meter_ats or key_ats else "loma 1.0"]
     if title is not None:
         out.append('title "%s"' % title)
     first_us = tempos.pop(0, None)
@@ -186,11 +202,15 @@ def decompile(data):
 
     for order, wanted, ch in decl:
         if ch is None or ch == 10:
-            track_names[10] = unique(wanted, "drumkit")
-            out.append("track %s drums" % track_names[10])
+            name = track_names[10] = unique(wanted, "drumkit")
+            out.append("track %s drums" % name)
         else:
-            track_names[ch] = unique(wanted, "ch%d" % ch)
-            out.append("track %s ch=%d program=%d" % (track_names[ch], ch, channels[ch].program or 0))
+            name = track_names[ch] = unique(wanted, "ch%d" % ch)
+            out.append("track %s ch=%d program=%d" % (name, ch, channels[ch].program or 0))
+            if channels[ch].program is None:
+                warnings.append("channel %d does not start with a program change at tick 0: program 0 is written there" % ch)
+        if name != wanted:
+            warnings.append("track name %s cannot be kept: '%s' used" % ("'%s'" % wanted if wanted else "(none)", name))
 
     out.extend(["", "section main"])
     if end > 0:
@@ -226,4 +246,6 @@ def decompile(data):
         out.extend(x[3] for x in lines)
     for what in sorted(dropped):
         warnings.append("not representable in LOMA, dropped: %s" % what)
+    if altered:
+        warnings.append("some text was changed: LOMA text cannot hold double quotes, line breaks or invalid UTF-8")
     return "\n".join(out) + "\n", warnings

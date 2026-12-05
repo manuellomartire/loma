@@ -1,0 +1,17 @@
+loma 1.2
+tempo 120
+meter 4/4
+track P ch=1 program=0
+track K drums
+section a
+  bar C
+    P: C4/4 r/2.
+    P: r/4 D4/4{grace=C4/4} r/2
+  bar C
+    P: C4/1{trill}
+    P: r/#60 D4/#60 r/#1800
+  bar C
+    P: [C4 E4]/1{arp=10}
+    P: r/#10 E4/#1910
+end
+play a

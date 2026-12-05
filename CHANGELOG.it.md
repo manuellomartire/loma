@@ -2,7 +2,25 @@
 
 *[English](CHANGELOG.md) · Italiano*
 
-Le versioni del linguaggio sono cumulative: un file valido in una versione produce gli stessi byte se dichiara una versione successiva. Il compilatore accetta `loma 0.1`, `0.2`, `0.3`, `1.0` e `1.1`.
+Le versioni del linguaggio sono cumulative: un file valido in una versione produce gli stessi byte se dichiara una versione successiva. Il compilatore accetta `loma 0.1`, `0.2`, `0.3`, `1.0`, `1.1` e `1.2`.
+
+## 1.2 (compilatore 1.3.0)
+
+Linguaggio:
+
+- **Varianti di sezione.** `section verse2 from verse` copia una sezione; al suo interno `bar N ACCORDI` sostituisce una battuta intera e `bar N` senza accordi sostituisce solo i track scritti sotto.
+- **Ornamenti** nelle graffe di una nota o di un accordo: `grace=ALTEZZA` (acciaccatura), `trill` (sulla batteria: un rullo), `arp` (accordo arpeggiato). Ogni lunghezza è fissata in tick dalla specifica.
+- **Cambi di strumento.** `program=N` nel contenuto di una linea e `at TICK TRACK program=N`: un track può cambiare strumento durante il brano. Nuovo tipo di evento `program` nel JSON canonico.
+- **Percussioni.** Un nome per ciascuno dei 47 tasti della mappa di percussioni General MIDI (`clap`, `rim`, `cowbell`, `tamb`, `triangle`, ...).
+- I file che dichiarano `loma 1.1` o precedenti producono gli stessi byte di prima.
+
+Strumenti:
+
+- Suite di conformità: 6 nuovi casi validi (`6xx`) e 10 nuovi casi di errore.
+- `loma decompile` conserva i cambi di strumento dopo il primo (dichiara `loma 1.2` solo quando il file ne ha). Un cambio di strumento non viene mai spostato nel tempo: solo quello al tick 0, come primo evento del suo canale, diventa il programma del track.
+- `loma decompile` segnala ogni modifica che deve fare a un file MIDI non scritto da LOMA: testi con virgolette doppie, a capo o UTF-8 non valido, nomi di track mancanti o non validi, un canale senza programma all'inizio.
+- Playground: strumenti campionati dove la pagina può caricarli, download dell'audio come file WAV. Quando il sorgente ha errori o è cambiato, la pagina dice che il brano mostrato è l'ultimo compilato. Link e file troppo grandi vengono rifiutati. Passi per aprire il file MIDI in FL Studio e scegliere lì i suoni.
+- Nuovo esempio `examples/serenata.loma`; la consegna per le AI insegna `loma 1.2`.
 
 ## 1.1 (compilatore 1.2.0)
 

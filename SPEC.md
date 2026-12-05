@@ -1,6 +1,6 @@
-# LOMA 1.1 — Language specification
+# LOMA 1.2 — Language specification
 
-Language version: **1.1**. File extension: `.loma`. Italian version: [SPEC.it.md](SPEC.it.md). If the two texts disagree, the conformance suite decides.
+Language version: **1.2**. File extension: `.loma`. Italian version: [SPEC.it.md](SPEC.it.md). If the two texts disagree, the conformance suite decides.
 
 LOMA is a text language for describing music, designed to be written by an AI and compiled deterministically to a MIDI file: the same `.loma` file gives the same `.mid`, byte for byte, with any conforming compiler.
 
@@ -80,7 +80,7 @@ Resolution: **480 ticks per quarter note** (PPQ), not configurable. A whole note
 - **Reserved words**, not usable as names (`E019`): `loma title tempo meter key track pattern swing voicing section play at bar end repeat use from r pedal bend drums`.
 - Empty lines are ignored. Every statement is one line, except the content of a track line, which may continue (§10.3).
 
-The first non-empty line must be `loma VERSION` with version `0.1`, `0.2`, `0.3` or `1.0`. If it is missing or wrong, the compiler reports only that error. The declared version decides which constructs are allowed (§18): using a newer one gives `E020`.
+The first non-empty line must be `loma VERSION` with version `0.1`, `0.2`, `0.3`, `1.0`, `1.1` or `1.2`. If it is missing or wrong, the compiler reports only that error. The declared version decides which constructs are allowed (§18): using a newer one gives `E020`.
 
 ## 5. Global statements
 
@@ -123,6 +123,24 @@ On `drums` tracks, pitches are percussion names (or `mN`):
 | `snare` | 38 | `ride` | 51 |
 | `hat` | 42 | `tom1` | 50 |
 | `ohat` | 46 | `tom2` | 47 |
+
+Since 1.2 the other keys of the General MIDI percussion map have a name too:
+
+| Name | MIDI | Name | MIDI | Name | MIDI |
+|---|---|---|---|---|---|
+| `kick2` | 35 | `cowbell` | 56 | `cabasa` | 69 |
+| `rim` | 37 | `crash2` | 57 | `maracas` | 70 |
+| `clap` | 39 | `vibraslap` | 58 | `swhistle` | 71 |
+| `snare2` | 40 | `ride2` | 59 | `lwhistle` | 72 |
+| `ftom2` | 41 | `hbongo` | 60 | `sguiro` | 73 |
+| `ftom` | 43 | `lbongo` | 61 | `lguiro` | 74 |
+| `phat` | 44 | `mconga` | 62 | `claves` | 75 |
+| `ltom` | 45 | `hconga` | 63 | `hwood` | 76 |
+| `htom` | 48 | `lconga` | 64 | `lwood` | 77 |
+| `china` | 52 | `htimbale` | 65 | `mcuica` | 78 |
+| `bell` | 53 | `ltimbale` | 66 | `ocuica` | 79 |
+| `tamb` | 54 | `hagogo` | 67 | `mtriangle` | 80 |
+| `splash` | 55 | `lagogo` | 68 | `triangle` | 81 |
 
 A percussion name on a melodic track, or a note name on a `drums` track, gives `E001`.
 
@@ -224,6 +242,7 @@ Controls have no duration of their own: they fire at the cursor position and do 
 | `ccN=V` | control change N (0–127) with value V (0–127) | 0.2 |
 | `bend=V` | pitch bend, V from −8192 to 8191 (0 = centre) | 0.2 |
 | `ccN=A>B/D`, `bend=A>B/D` | linear ramp from A to B over the duration D | 0.2 |
+| `program=N` | program change: the instrument of the track becomes N (0–127) from this point on. Allowed on every track; on `drums` it chooses the kit. | 1.2 |
 
 **Ramp.** With `start` = cursor position and `len` = ticks of the duration D, the events are:
 
@@ -240,6 +259,25 @@ Example: `cc1=10>0/4` (len = 480) gives the values 10, 8, 7, 6, 5, 3, 2, 1 at ti
 
 ```
 Voice: "Fre" C4/4 "re" D4/4 "Ja" E4/4 "cques" C4/4
+```
+
+### 7.7 Ornaments (since 1.2)
+
+Three attributes that are written only in the braces of an element of the content (a note, a chord, a voicing): on a line, on a note inside a chord or in a pattern they give `E001`. They do not move the cursor and do not change the written duration.
+
+Below, `start`, `end` and `v` are the start, the end and the velocity of the sounding note after ties, sounding length and offset (§14).
+
+- **`grace=PITCH`**, **`grace=PITCH/D`**: acciaccatura. One more note with pitch PITCH and velocity `v`, from `max(0, start − g)` to `start`, where `g` is the ticks of the duration D, or 60 (`/32`) when D is not written. When `start` is 0 the grace note is left out. PITCH is written like every pitch of the track (a percussion name on `drums`) and is transposed with the note. On a chord there is one grace note, before the first note of the chord (for a rolled chord: the first to sound).
+- **`trill`**, **`trill=N`**, only on a single note: the note becomes a run of notes of 60 ticks that alternates the written pitch with the pitch N semitones away. N goes from 1 to 12 or from −1 to −12; without a value it is 2. Let `n = (end − start) // 60`, minus 1 if it is even. If `n < 3` the note stays as written. Otherwise note `j` (from 0 to `n − 1`) has the written pitch when `j` is even and the written pitch plus N when it is odd; it goes from `start + 60 * j` to `start + 60 * (j + 1)`, and the last one ends at `end`. The run therefore always ends on the written pitch. The pitch reached must be 0–127 (`E006`). On a `drums` track `trill` takes no value and repeats the same percussion: a roll.
+- **`arp`**, **`arp=N`**, only on a chord or a voicing: rolled chord. The notes are taken from the lowest to the highest (from the highest to the lowest when N is negative) and each starts `|N|` ticks after the one before: the note of rank `k` (from 0) starts at `min(start + k * |N|, end − 1)` and keeps its end. N goes from 1 to 480 or from −1 to −480; without a value it is 30.
+
+`grace` can be combined with `trill` or with `arp`. The notes added by an ornament are notes like the others for the limits (§12) and for duplicates and overlaps (§14).
+
+```
+C5/4{grace=B4}          a short B before the C
+D5/2{trill}             D and E alternate, ending on D
+[C4 E4 G4]/2{arp}       C, then E 30 ticks later, then G
+snare/2{trill}          a roll
 ```
 
 ## 8. Chords and tones
@@ -380,6 +418,23 @@ end
 
 A section is a sequence of bars and `repeat` blocks. A section that is never played is validated all the same.
 
+**Variants (since 1.2).** A section can be written as a copy of another one in which only some bars change:
+
+```
+section verse2 from verse
+  bar 4 G7               # replaces bar 4: chords, options and all its lines
+    RH: G4/2 B4/2
+  bar 8                  # no chords: only the tracks written here are replaced
+    RH: C5/1
+end
+```
+
+- BASE must be a section defined **before** this line (`E004`); it may itself be written with `from`.
+- The body contains only `bar N ...` lines with their track lines. N is the number of the bar in BASE: bars are numbered from 1 in the order in which their `bar` lines are written, and a bar inside a `repeat` block counts once. A number that does not exist gives `E004`; the same number twice, a `bar` without a number or a `repeat` give `E001`.
+- **`bar N CHORDS [options]`** replaces the whole bar: chords, options (`len=`, `tempo=`, `meter=`, `key=`) and track lines. Options that are not written again are lost.
+- **`bar N`** without chords keeps chords, options and lines of the bar, and replaces only the tracks that have at least one line under it (all the voices of that track). It takes no options (`E001`).
+- The result is the section **as if it had been written in full**: the `repeat` blocks of BASE stay where they are, and meter and key (§10.2) are worked out again on the new sequence of bars. So replacing a bar that carried `meter=` without writing it again changes the length of the bars after it.
+
 ### 10.2 Bars
 
 ```
@@ -477,6 +532,7 @@ Events at absolute ticks, counted from the start of the song after expansion. Th
 at TICK TRACK PITCH d=TICKS [v=VELOCITY]
 at TICK TRACK ccN=V             # since 1.0
 at TICK TRACK bend=V            # since 1.0
+at TICK TRACK program=N         # since 1.2
 at TICK TRACK "text"            # since 1.0
 at TICK tempo=BPM               # since 1.0
 at TICK meter=N/D               # since 1.1
@@ -488,7 +544,7 @@ at TICK key=K                   # since 1.1
 - `at` forms take no ramps and are not transposed.
 - `at ... meter=` and `at ... key=` only write a signature in the MIDI file (§10.2): they do not change the length of any bar.
 
-`loma decompile` uses these forms to rewrite a MIDI file as LOMA source without loss; the source declares `loma 1.1` only when the file has signatures after tick 0.
+`loma decompile` uses these forms to rewrite a MIDI file as LOMA source without loss; the source declares `loma 1.1` only when the file has signatures after tick 0, and `loma 1.2` only when it has program changes after the first event of a channel.
 
 ## 12. Limits
 
@@ -500,9 +556,10 @@ A conforming compiler MUST reject files that exceed these limits.
 | `meter` numerator / denominator | 1–64 / 1, 2, 4, 8, 16, 32, 64 | `E018` |
 | Repetitions (`xN`, `repeat N`) | 1–1000 | `E018` |
 | Bars after expansion | at most 100000 | `E018` |
+| Bars copied by all the `section ... from` of a file | at most 100000 | `E018` |
 | Tick of any event | ≤ 268435455 | `E018` |
 | Notes (after expansion, before ties) | at most 1000000 | `E018` |
-| Control events (cc, bend, lyrics) | at most 1000000 | `E018` |
+| Control events (cc, bend, lyrics, program changes) | at most 1000000 | `E018` |
 | Expanded elements (notes, rests, controls, pattern steps) | at most 4000000 | `E018` |
 | Nested `repeat` blocks | at most 16 levels | `E018` |
 | Tempo | 4–400 BPM | `E015` |
@@ -561,7 +618,8 @@ The two phases are reported together, so that one round of corrections sees as m
 - only the undefined sections and the bar checks run; ties, duplicate notes and limits (`E012`, `E017`, `E018`) are checked only on a syntactically clean file;
 - a bar whose `bar` line is wrong is not checked, and if that line contains `meter=` neither are the bars that follow it in the section (their length is not known); in the other bars a track line with a syntax error (an empty one included) is skipped, and the first error is looked for among the remaining lines;
 - the use of a pattern, swing, voicing or section whose definition has a syntax error is not an error: that track line (or that `play`) is skipped. The name of a failed definition is the longest valid name at the start of the word after the keyword;
-- a section whose `section` line is wrong is validated like a section that is never played;
+- a section whose `section` line is wrong is validated like a section that is never played; if that line contains `from` as its third word, its body is skipped up to its `end` instead;
+- in a section written with `from`, a wrong `bar N` line leaves the bar of the base in place; if it contains `meter=`, bar N and the bars with a higher number are not checked;
 - each bar is checked once for every `play` that uses its section, with the transposition of that `play`;
 - if the `loma` line or the `meter` statement is wrong, the semantic phase does not run;
 - if a fatal limit (§12) is exceeded during the reduced phase, its errors are dropped and only the syntax errors are reported.
@@ -585,8 +643,9 @@ For every note a compiler MUST apply these steps in this order:
 3. **Ties.** Inside each voice, tied notes merge into one: written duration = sum, attributes of the first.
 4. **Sounding length.** `d=` if present, otherwise `max(1, written_duration * pct // 100)`.
 5. **Offset.** `start = max(0, position + o + swing)`, `end = start + sounding_length`.
-6. **Duplicates and overlaps**, among all notes with the same pitch on the same channel (including `at` notes), sorted by start: two notes with the same start give `E017`; if a note starts while the previous one is still sounding, the end of the previous one is moved to the start of the new one.
-7. **Events.** Note-on, note-off, controls, tempo and signatures go to the ordering of §15.
+6. **Ornaments** (§7.7): rolled chord, then trill, then grace note.
+7. **Duplicates and overlaps**, among all notes with the same pitch on the same channel (including `at` notes), sorted by start: two notes with the same start give `E017`; if a note starts while the previous one is still sounding, the end of the previous one is moved to the start of the new one.
+8. **Events.** Note-on, note-off, controls, tempo and signatures go to the ordering of §15.
 
 ## 15. Events: order and canonical JSON
 
@@ -598,11 +657,11 @@ All events are sorted by the key:
 (tick, type, track_index, channel, pitch, sequence_number)
 ```
 
-Types within the same tick: **−2** time signature, **−1** key signature, **0** tempo, **1** note-off, **2** controls (control change, pitch bend, lyrics), **3** note-on. A note-off before the note-on lets the same note be struck again; a control before the note-on acts on the note that starts at that tick.
+Types within the same tick: **−2** time signature, **−1** key signature, **0** tempo, **1** note-off, **2** controls (control change, pitch bend, lyrics, program change), **3** note-on. A note-off before the note-on lets the same note be struck again; a control before the note-on acts on the note that starts at that tick.
 
 - Tempo and signature events have `track_index = -1`, channel 0, pitch 0, sequence number 0.
 - Controls have pitch 0, so within a tick they keep the order in which they were generated.
-- `sequence_number` is a **per-track** counter starting at 0. It is assigned after ties, walking through the elements of the track **voice by voice** (all of voice 0, then all of voice 1, and so on), each in expansion order (bars in playing order; inside a bar, parts and elements in written order; the steps of a pattern in order): every control event takes one number (a ramp: one per event); every note takes two consecutive ones, note-on and note-off; the notes of a chord in written order, those of a group or a voicing in the order of the tones. A note merged by a tie is numbered in the place of its first note. `at` events are numbered **after** all other events of the track, in file order.
+- `sequence_number` is a **per-track** counter starting at 0. It is assigned after ties, walking through the elements of the track **voice by voice** (all of voice 0, then all of voice 1, and so on), each in expansion order (bars in playing order; inside a bar, parts and elements in written order; the steps of a pattern in order): every control event takes one number (a ramp: one per event); every note takes two consecutive ones, note-on and note-off; the notes of a chord in written order, those of a group or a voicing in the order of the tones. A note merged by a tie is numbered in the place of its first note. With ornaments (§7.7): the notes of a rolled chord are numbered in the order in which they start; the notes of a trill in time order, in the place of their note; the grace note just before the first note of its element. `at` events are numbered **after** all other events of the track, in file order.
 
 A compiler must never rely on the implicit order of dictionaries, sets or libraries: it builds the list and sorts it with this key.
 
@@ -620,6 +679,7 @@ Format: a JSON array on a single line, followed by exactly one newline. Every ev
 | `note_on` | `ch`, `pitch`, `tick`, `track`, `type`, `vel` |
 | `note_off` | `ch`, `pitch`, `tick`, `track`, `type` |
 | `cc` | `ch`, `controller`, `tick`, `track`, `type`, `value` |
+| `program` | `ch`, `program`, `tick`, `track`, `type` |
 | `bend` | `ch`, `tick`, `track`, `type`, `value` |
 | `lyric` | `text`, `tick`, `track`, `type` |
 
@@ -646,6 +706,7 @@ The time and key signatures at tick 0 are not events: like the title and the pro
 | note-on | `9n pp vv` |
 | note-off | `8n pp 40` (release velocity fixed at 64) |
 | control change | `Bn cc vv` |
+| program change | `Cn pp` |
 | pitch bend | `En ll mm`, with `x = value + 8192`, `ll = x & 0x7F`, `mm = x >> 7` |
 | lyric | `FF 05 len text` (UTF-8) |
 
@@ -733,6 +794,7 @@ Each version is a superset of the previous one: a file that is valid in one vers
 | **0.3** | Extended chords; inversions `^K`; bass `/X` and tone `0`; tones `9 11 16 18`; octave marks; `voicing` and `*NAME` |
 | **1.0** | Lyrics `"..."`; numeric pitches `mN`; `at` with `cc`, `bend`, lyric and `tempo` |
 | **1.1** | Bar options `meter=` and `key=`; `at` with `meter` and `key`; several voices on one track |
+| **1.2** | `section ... from`; ornaments `grace`, `trill`, `arp`; `program=` in a line and in `at`; names for all General MIDI percussion |
 
 ## 19. Complete example
 

@@ -37,6 +37,8 @@ def _encode(e, status):
         return bytes([0x80 | status, e.pitch, 0x40])
     if e.kind == "cc":
         return bytes([0xB0 | status, e.data["controller"], e.data["value"]])
+    if e.kind == "program":
+        return bytes([0xC0 | status, e.data["program"]])
     if e.kind == "bend":
         value = e.data["value"] + 8192
         return bytes([0xE0 | status, value & 0x7F, value >> 7])

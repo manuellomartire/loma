@@ -64,6 +64,7 @@ nav a:hover, nav button:hover { background: none; color: var(--ink); }
 #status.bad { color: var(--bad); }
 #status.stale { color: var(--muted); font-weight: 400; }
 #roll.stale { opacity: 0.35; }
+#staleNote { margin: 0; padding: 6px 10px; border: 1px solid var(--bad); color: var(--bad); font-size: 13px; }
 .facts dd, #clock { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
 #errors { list-style: none; margin: 0; padding: 0; max-height: 230px; overflow: auto; border-top: 1px solid var(--faint); }
 #errors:empty { border: 0; }
@@ -74,6 +75,7 @@ nav a:hover, nav button:hover { background: none; color: var(--ink); }
 #errors .msg { font-size: 13.5px; overflow-wrap: anywhere; }
 .stage { display: flex; flex-direction: column; gap: 10px; }
 #roll { display: block; width: 100%; height: 300px; background: var(--paper); border: 1px solid var(--rule); cursor: crosshair; touch-action: manipulation; }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .vol { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .vol input { width: 96px; accent-color: var(--ink); }
 #tracks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
@@ -88,6 +90,10 @@ nav a:hover, nav button:hover { background: none; color: var(--ink); }
 #notice { font-size: 13.5px; margin: 0; padding: 6px 8px; border: 1px dashed var(--rule); overflow-wrap: anywhere; }
 details { border-top: 1px solid var(--rule); padding-top: 10px; }
 summary { cursor: pointer; font-weight: 600; }
+.daw { margin: 10px 0 14px; max-width: 760px; font-size: 14px; }
+.daw ol { margin: 8px 0; padding-left: 22px; }
+.daw li { padding: 3px 0; }
+.daw p { margin: 0; }
 .cheat { margin: 10px 0 0; max-width: 860px; }
 .cheat div { display: grid; grid-template-columns: minmax(0, 19em) minmax(0, 1fr); gap: 14px; font-size: 13.5px; padding: 4px 0;
   border-bottom: 1px solid var(--faint); }
@@ -141,20 +147,33 @@ summary { cursor: pointer; font-weight: 600; }
           <button id="rewind" type="button" data-t="rewind"></button>
           <span id="clock">0:00 / 0:00</span>
           <span class="grow"></span>
+          <label class="check" id="sampledBox" hidden><input id="sampled" type="checkbox" checked><span data-t="sampled"></span></label>
           <label class="vol"><span data-t="volume"></span><input id="volume" type="range" min="0" max="100" value="70"></label>
         </div>
+        <p id="staleNote" hidden></p>
         <canvas id="roll" tabindex="0" role="img" aria-label="Piano roll"></canvas>
         <div id="tracks"></div>
-        <p class="note" data-t="synthNote"></p>
+        <p class="note" id="soundNote"></p>
       </div>
       <dl class="facts" id="facts"></dl>
       <div class="row">
         <button id="saveMidi" type="button" data-t="saveMidi"></button>
         <button id="saveLoma" type="button" data-t="saveLoma"></button>
+        <button id="saveWav" type="button" data-t="saveWav"></button>
+        <button id="dawHelp" type="button">FL Studio</button>
       </div>
       <p class="note" data-t="convertNote"></p>
     </section>
   </div>
+
+  <details id="dawBox">
+    <summary data-t="dawTitle"></summary>
+    <div class="daw">
+      <p data-t="dawIntro"></p>
+      <ol id="daw"></ol>
+      <p class="note" data-t="dawNote"></p>
+    </div>
+  </details>
 
   <details>
     <summary data-t="cheatTitle"></summary>
@@ -181,10 +200,28 @@ const T = {
     spec: "Specification", aiPrompt: "Prompt for AIs", share: "Copy link", copyErrors: "Copy the errors for the AI",
     themeDark: "Dark theme", themeLight: "Light theme", tooLong: "This piece is too long for a link: download the .loma file instead.",
     badLink: "The link does not contain a readable piece.",
+    staleErrors: "This is the last piece that compiled: the source now has errors, and what you see and hear is not the source.",
+    staleEdited: "This is the last piece that compiled: the source has changed since then.",
+    linkTooBig: "The piece in this link is larger than 1 MB: too large to open from a link.",
+    fileTooBig: "This file is larger than 5 MB: too large for this page. Use the command line compiler.",
+    rollTooBig: "Too many notes to draw; playback and downloads still work.",
     play: "Play", stop: "Stop", rewind: "To start", volume: "Volume",
     synthNote: "The sound comes from a small synthesizer built into this page, not from real instruments. Click the roll to move the playhead.",
+    sampledNote: "Recorded instruments are loaded from gleitz.github.io when you press Play (FluidR3_GM sound font, CC BY 3.0); drums, and any instrument that cannot be loaded, come from a small synthesizer in this page. Click the roll to move the playhead.",
+    sampled: "Recorded instruments", loading: "Loading the instruments...", someSynth: "Some instruments could not be loaded: the synthesizer plays in their place.",
+    saveWav: "Download WAV", rendering: "Rendering...", wavTooLong: "This piece is longer than 15 minutes: too long for a WAV file made in the page.",
+    wavFailed: "The audio file could not be made in this browser.", savedWavZip: "Saved as a .zip that contains the .wav file.",
     saveMidi: "Download MIDI", saveLoma: "Download LOMA",
     convertNote: "MIDI to LOMA: open a .mid file and it is rewritten as LOMA source, event by event. LOMA to MIDI: download the compiled file.",
+    dawTitle: "Choose your own sounds: open the piece in FL Studio or another DAW",
+    dawIntro: "The MIDI file holds the notes, not the sounds. A music program opens it with one channel for each LOMA track, and there you choose the instrument of each one. In FL Studio:",
+    daw: ["Press Download MIDI on this page.",
+      "In FL Studio choose File > Import > MIDI file and pick the .mid file, or drag it onto the FL Studio desktop. (Dropped on the Piano roll it goes into a single channel.)",
+      "In the Import MIDI data window turn on Start new project and Create one channel per track.",
+      "Channel type: FLEX gives every track a General MIDI sound that is ready to play; MIDI Out leaves the channels empty, to link to your own plugins.",
+      "Turn on Import time signatures if the piece changes meter. Leave Realign events off, so that the notes stay where LOMA put them.",
+      "Press Accept. Each channel carries the notes of one track: replace its instrument with the sound you want."],
+    dawNote: "Check that the tempo of the project is the one of the piece, and set it by hand if it is not. Pedal and other controllers may need to be imported separately, from the Event Editor of FL Studio. Every other DAW (Ableton Live, Logic, GarageBand, Reaper, Cubase, MuseScore) opens the same file: usually by dragging it into an empty project.",
     cheatTitle: "Syntax in one minute", valid: "Valid", errors: (n) => n + (n === 1 ? " error" : " errors"),
     line: "line", tracks: "Tracks", bars: "Bars", notes: "Notes", length: "Length", size: "MIDI size", hash: "SHA-256",
     bytes: "bytes", empty: "Nothing to play yet.", loadedMidi: (n) => "MIDI file converted to LOMA." + (n ? " Warnings: " : ""),
@@ -197,6 +234,9 @@ const T = {
       ["bar Cm Ab  tempo=96>70", "chords of the bar, optional tempo change"],
       ["bar F meter=3/4 key=F", "meter and key from this bar to the end of the section (loma 1.1)"],
       ["Pno: E5/1 ⏎ Pno: C3/1", "two lines of one track in a bar are two voices (loma 1.1)"],
+      ["C5/4{grace=B4}  D5/2{trill}  [C4 E4 G4]/2{arp}", "ornaments: grace note, trill (a roll on drums), rolled chord (loma 1.2)"],
+      ["section b from a ⏎ bar 2 F G", "a copy of a section where only the numbered bars change (loma 1.2)"],
+      ["program=48", "the track changes instrument from this point on (loma 1.2)"],
       ["pattern arp base=3 dur=/8 : 1 3 5 3", "chord tones: 1 3 5 7, 8 10 12 an octave up"],
       ["LH: use arp", "fill the bar with a pattern"], ["RH: C5/2 | D5/2", "one part per chord"],
       ["pedal+  cc7=100  bend=0>600/4", "controls and ramps"], ["play verse x2 transpose=+2", "arrangement"]],
@@ -208,10 +248,28 @@ const T = {
     spec: "Specifica", aiPrompt: "Prompt per le AI", share: "Copia link", copyErrors: "Copia gli errori per l'AI",
     themeDark: "Tema scuro", themeLight: "Tema chiaro", tooLong: "Questo brano è troppo lungo per un link: scarica il file .loma.",
     badLink: "Il link non contiene un brano leggibile.",
+    staleErrors: "Questo è l'ultimo brano compilato: ora il sorgente ha errori, e ciò che vedi e senti non è il sorgente.",
+    staleEdited: "Questo è l'ultimo brano compilato: da allora il sorgente è cambiato.",
+    linkTooBig: "Il brano in questo link supera 1 MB: troppo grande per aprirlo da un link.",
+    fileTooBig: "Questo file supera 5 MB: troppo grande per questa pagina. Usa il compilatore da riga di comando.",
+    rollTooBig: "Troppe note da disegnare; riproduzione e download funzionano lo stesso.",
     play: "Riproduci", stop: "Ferma", rewind: "All'inizio", volume: "Volume",
     synthNote: "Il suono viene da un piccolo sintetizzatore dentro questa pagina, non da strumenti veri. Clicca sul rullo per spostare il cursore.",
+    sampledNote: "Gli strumenti registrati vengono caricati da gleitz.github.io quando premi Riproduci (sound font FluidR3_GM, CC BY 3.0); la batteria, e ogni strumento che non si riesce a caricare, vengono da un piccolo sintetizzatore in questa pagina. Clicca sul rullo per spostare il cursore.",
+    sampled: "Strumenti registrati", loading: "Carico gli strumenti...", someSynth: "Alcuni strumenti non sono stati caricati: al loro posto suona il sintetizzatore.",
+    saveWav: "Scarica WAV", rendering: "Calcolo l'audio...", wavTooLong: "Questo brano dura più di 15 minuti: troppo per un file WAV creato nella pagina.",
+    wavFailed: "In questo browser non è stato possibile creare il file audio.", savedWavZip: "Salvato come .zip che contiene il file .wav.",
     saveMidi: "Scarica MIDI", saveLoma: "Scarica LOMA",
     convertNote: "Da MIDI a LOMA: apri un file .mid e viene riscritto come sorgente LOMA, evento per evento. Da LOMA a MIDI: scarica il file compilato.",
+    dawTitle: "Scegli i tuoi suoni: apri il brano in FL Studio o in un'altra DAW",
+    dawIntro: "Il file MIDI contiene le note, non i suoni. Un programma musicale lo apre con un canale per ogni track di LOMA, e lì scegli lo strumento di ciascuno. In FL Studio:",
+    daw: ["Premi Scarica MIDI in questa pagina.",
+      "In FL Studio scegli File > Import > MIDI file e seleziona il file .mid, oppure trascinalo sul desktop di FL Studio. (Trascinato sul Piano roll finisce in un solo canale.)",
+      "Nella finestra Import MIDI data attiva Start new project e Create one channel per track.",
+      "Channel type: FLEX dà a ogni traccia un suono General MIDI pronto da ascoltare; MIDI Out lascia i canali vuoti, da collegare ai tuoi plugin.",
+      "Attiva Import time signatures se il brano cambia metro. Lascia spento Realign events, così le note restano dove LOMA le ha messe.",
+      "Premi Accept. Ogni canale contiene le note di una traccia: sostituisci il suo strumento con il suono che vuoi."],
+    dawNote: "Controlla che il tempo del progetto sia quello del brano, e impostalo a mano se non lo è. Il pedale e gli altri controller possono dover essere importati a parte, dall'Event Editor di FL Studio. Ogni altra DAW (Ableton Live, Logic, GarageBand, Reaper, Cubase, MuseScore) apre lo stesso file: di solito basta trascinarlo in un progetto vuoto.",
     cheatTitle: "La sintassi in un minuto", valid: "Valido", errors: (n) => n + (n === 1 ? " errore" : " errori"),
     line: "riga", tracks: "Tracce", bars: "Battute", notes: "Note", length: "Durata", size: "Dimensione MIDI", hash: "SHA-256",
     bytes: "byte", empty: "Ancora niente da riprodurre.", loadedMidi: (n) => "File MIDI convertito in LOMA." + (n ? " Avvisi: " : ""),
@@ -224,6 +282,9 @@ const T = {
       ["bar Cm Ab  tempo=96>70", "accordi della battuta, cambio di tempo facoltativo"],
       ["bar F meter=3/4 key=F", "metro e tonalità da questa battuta alla fine della sezione (loma 1.1)"],
       ["Pno: E5/1 ⏎ Pno: C3/1", "due linee di un track in una battuta sono due voci (loma 1.1)"],
+      ["C5/4{grace=B4}  D5/2{trill}  [C4 E4 G4]/2{arp}", "ornamenti: acciaccatura, trillo (rullo sulla batteria), accordo arpeggiato (loma 1.2)"],
+      ["section b from a ⏎ bar 2 F G", "una copia di una sezione in cui cambiano solo le battute numerate (loma 1.2)"],
+      ["program=48", "il track cambia strumento da questo punto in poi (loma 1.2)"],
       ["pattern arp base=3 dur=/8 : 1 3 5 3", "toni dell'accordo: 1 3 5 7, 8 10 12 un'ottava sopra"],
       ["LH: use arp", "riempie la battuta con un pattern"], ["RH: C5/2 | D5/2", "una parte per accordo"],
       ["pedal+  cc7=100  bend=0>600/4", "controlli e rampe"], ["play verse x2 transpose=+2", "arrangiamento"]],
@@ -245,7 +306,7 @@ const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent
 let muted = new Set();
 let playing = null;        // { ctx-relative start, timer, nodes }
 let playhead = 0;          // ticks
-let audio = null, noise = null;
+let audio = null;
 
 // ------------------------------------------------------------------ model from the compiler output
 function buildModel(result) {
@@ -253,12 +314,13 @@ function buildModel(result) {
   const song = compiled.song;
   const tempos = [], notes = [], open = new Map();
   const tracks = song.tracks.map((tr) => ({ name: tr.name, drums: tr.kind === "drums", program: tr.program, cc: [], bends: [], pedal: [], count: 0 }));
+  const programs = song.tracks.map((tr) => tr.program);      // the instrument of each track at the tick being read
   for (const e of compiled.events) {
     if (e.kind === "tempo") tempos.push({ tick: e.tick, bpm: e.data.bpm });
     else if (e.kind === "note_on") {
       const key = e.track * 128 + e.pitch;
       if (!open.has(key)) open.set(key, []);
-      open.get(key).push({ track: e.track, pitch: e.pitch, vel: e.data.vel, on: e.tick, off: e.tick });
+      open.get(key).push({ track: e.track, pitch: e.pitch, vel: e.data.vel, on: e.tick, off: e.tick, program: programs[e.track] });
     } else if (e.kind === "note_off") {
       const n = (open.get(e.track * 128 + e.pitch) || []).shift();
       if (n) { n.off = e.tick; notes.push(n); tracks[e.track].count++; }
@@ -266,6 +328,7 @@ function buildModel(result) {
       if (e.data.controller === 64) tracks[e.track].pedal.push({ tick: e.tick, down: e.data.value >= 64 });
       else if (e.data.controller === 7 || e.data.controller === 11) tracks[e.track].cc.push({ tick: e.tick, num: e.data.controller, value: e.data.value });
     } else if (e.kind === "bend") tracks[e.track].bends.push({ tick: e.tick, value: e.data.value });
+    else if (e.kind === "program") programs[e.track] = e.data.program;
   }
   let sec = 0;
   const segs = tempos.map((tp, i) => {
@@ -304,11 +367,18 @@ function buildModel(result) {
 }
 
 // ------------------------------------------------------------------ compile and report
+// What is shown and played is the last piece that compiled; say so whenever it is not the source on screen.
+function renderStale() {
+  const stale = !!model && (dirty || lastErrors.length > 0);
+  roll.classList.toggle("stale", stale);
+  $("staleNote").hidden = !stale;
+  $("staleNote").textContent = stale ? t(dirty ? "staleEdited" : "staleErrors") : "";
+}
+
 function compile() {
   const text = src.value;
   store.set("loma-draft", text);
   dirty = false;
-  roll.classList.remove("stale");
   let result = null;
   lastErrors = [];
   try {
@@ -323,11 +393,14 @@ function compile() {
     muted = new Set([...muted].filter((i) => i < model.tracks.length));
     playhead = Math.min(playhead, model.end);
   }
+  if (!result) stop();                  // never keep playing a piece that is no longer the source
   renderGutter();
   renderStatus();
+  renderStale();
   if (result) { renderTracks(); renderFacts(); draw(); }
   $("play").disabled = !model || model.notes.length === 0;
   $("saveMidi").disabled = !result;
+  $("saveWav").disabled = !result || !model || model.notes.length === 0;
 }
 
 function renderGutter() {
@@ -449,6 +522,12 @@ function draw() {
     g.fillText(t("empty"), 12, 24);
     return;
   }
+  if (model.notes.length > ROLL_LIMIT) {
+    g.fillStyle = col("--muted");
+    g.font = "13px " + col("--sans");
+    g.fillText(t("rollTooBig"), 12, 24);
+    return;
+  }
   const m = model, top = 18, x = (tick) => (tick / m.end) * w;
   const hasDrums = m.tracks.some((tr) => tr.drums && tr.count > 0);
   const drumH = hasDrums ? Math.min(64, h * 0.22) : 0, pitchH = h - top - drumH - (hasDrums ? 6 : 0);
@@ -517,20 +596,24 @@ function family(program) {
   return { wave: "sawtooth", attack: 0.02, decay: 0.3, sustain: 0.6, cutoff: 2600 };
 }
 
-function melodicVoice(n, tr, t0, t1, out) {
-  const ctx = audio, f = family(tr.program);
+// Pitch bend of the track during a note, on the detune parameter of its source: +-8192 = +-2 semitones.
+function applyBends(param, n, tr, t0) {
+  const bends = tr.bends;
+  if (!bends.length || !param) return;
+  let lo = 0, hi = bends.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (bends[mid].sec <= n.onSec) lo = mid + 1; else hi = mid; }
+  param.setValueAtTime(lo > 0 ? bends[lo - 1].value / 8192 * 200 : 0, t0);
+  for (let i = lo; i < bends.length && bends[i].sec < n.offSec; i++) {
+    param.setValueAtTime(bends[i].value / 8192 * 200, t0 + bends[i].sec - n.onSec);
+  }
+}
+
+function melodicVoice(ctx, n, tr, t0, t1, out) {
+  const f = family(n.program);
   const osc = ctx.createOscillator(), filter = ctx.createBiquadFilter(), amp = ctx.createGain();
   osc.type = f.wave;
   osc.frequency.value = 440 * Math.pow(2, (n.pitch - 69) / 12);
-  const bends = tr.bends;
-  if (bends.length) {                    // +-8192 = +-2 semitones
-    let lo = 0, hi = bends.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (bends[mid].sec <= n.onSec) lo = mid + 1; else hi = mid; }
-    osc.detune.setValueAtTime(lo > 0 ? bends[lo - 1].value / 8192 * 200 : 0, t0);
-    for (let i = lo; i < bends.length && bends[i].sec < n.offSec; i++) {
-      osc.detune.setValueAtTime(bends[i].value / 8192 * 200, t0 + bends[i].sec - n.onSec);
-    }
-  }
+  applyBends(osc.detune, n, tr, t0);
   filter.type = "lowpass";
   filter.frequency.value = f.cutoff * (0.5 + n.vel / 127);
   const peak = Math.pow(n.vel / 127, 1.5) * 0.2;
@@ -543,15 +626,144 @@ function melodicVoice(n, tr, t0, t1, out) {
   osc.stop(Math.max(t1, t0 + f.attack) + 0.4);
 }
 
+// ---- sampled instruments: recordings of single notes, loaded from another site only when a piece needs them
+const GM_NAMES = [
+  "acoustic_grand_piano", "bright_acoustic_piano", "electric_grand_piano", "honkytonk_piano", "electric_piano_1",
+  "electric_piano_2", "harpsichord", "clavinet", "celesta", "glockenspiel", "music_box", "vibraphone", "marimba",
+  "xylophone", "tubular_bells", "dulcimer", "drawbar_organ", "percussive_organ", "rock_organ", "church_organ",
+  "reed_organ", "accordion", "harmonica", "tango_accordion", "acoustic_guitar_nylon", "acoustic_guitar_steel",
+  "electric_guitar_jazz", "electric_guitar_clean", "electric_guitar_muted", "overdriven_guitar", "distortion_guitar",
+  "guitar_harmonics", "acoustic_bass", "electric_bass_finger", "electric_bass_pick", "fretless_bass", "slap_bass_1",
+  "slap_bass_2", "synth_bass_1", "synth_bass_2", "violin", "viola", "cello", "contrabass", "tremolo_strings",
+  "pizzicato_strings", "orchestral_harp", "timpani", "string_ensemble_1", "string_ensemble_2", "synth_strings_1",
+  "synth_strings_2", "choir_aahs", "voice_oohs", "synth_choir", "orchestra_hit", "trumpet", "trombone", "tuba",
+  "muted_trumpet", "french_horn", "brass_section", "synth_brass_1", "synth_brass_2", "soprano_sax", "alto_sax",
+  "tenor_sax", "baritone_sax", "oboe", "english_horn", "bassoon", "clarinet", "piccolo", "flute", "recorder",
+  "pan_flute", "blown_bottle", "shakuhachi", "whistle", "ocarina", "lead_1_square", "lead_2_sawtooth",
+  "lead_3_calliope", "lead_4_chiff", "lead_5_charang", "lead_6_voice", "lead_7_fifths", "lead_8_bass__lead",
+  "pad_1_new_age", "pad_2_warm", "pad_3_polysynth", "pad_4_choir", "pad_5_bowed", "pad_6_metallic", "pad_7_halo",
+  "pad_8_sweep", "fx_1_rain", "fx_2_soundtrack", "fx_3_crystal", "fx_4_atmosphere", "fx_5_brightness", "fx_6_goblins",
+  "fx_7_echoes", "fx_8_scifi", "sitar", "banjo", "shamisen", "koto", "kalimba", "bagpipe", "fiddle", "shanai",
+  "tinkle_bell", "agogo", "steel_drums", "woodblock", "taiko_drum", "melodic_tom", "synth_drum", "reverse_cymbal",
+  "guitar_fret_noise", "breath_noise", "seashore", "bird_tweet", "telephone_ring", "helicopter", "applause",
+  "gunshot"];
+const SAMPLE_BASE = "https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM/";
+const NOTE_FILES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+const bank = new Map();     // "program/pitch" -> AudioBuffer, or null when it could not be loaded
+let loading = false;
+
+// One recording every three semitones, from A0 to C8: the notes in between are the nearest one, retuned.
+function samplePitch(pitch) {
+  return 21 + 3 * Math.round((Math.min(108, Math.max(21, pitch)) - 21) / 3);
+}
+const sampleKey = (n) => n.program + "/" + samplePitch(n.pitch);
+
+async function loadSamples(m) {
+  const wanted = new Map();
+  for (const n of m.notes) {
+    if (!m.tracks[n.track].drums && !bank.get(sampleKey(n))) wanted.set(sampleKey(n), [n.program, samplePitch(n.pitch)]);
+  }
+  if (wanted.size === 0) return 0;
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const decoder = audio || new Offline(1, 1, 44100);
+  let failed = 0;
+  await Promise.all(Array.from(wanted, async ([key, [program, pitch]]) => {
+    const url = SAMPLE_BASE + GM_NAMES[program] + "-mp3/" + NOTE_FILES[pitch % 12] + (Math.floor(pitch / 12) - 1) + ".mp3";
+    const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 20000);
+    try {
+      const res = await fetch(url, { signal: abort.signal });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const bytes = await res.arrayBuffer();
+      bank.set(key, await new Promise((ok, no) => decoder.decodeAudioData(bytes, ok, no)));
+    } catch (e) {
+      bank.set(key, null);
+      failed++;
+    }
+    clearTimeout(timer);
+  }));
+  return failed;
+}
+
+// Instruments that hold a note as long as it is written (organs, bowed strings, winds, pads): their
+// recordings last about 3 seconds, so a longer note is made of overlapping copies of the steady part.
+const sustained = (p) => (p >= 16 && p <= 23) || (p >= 40 && p <= 44) || (p >= 48 && p <= 95) || (p >= 109 && p <= 111);
+const SAMPLE_GAIN = 3.2, FADE = 0.35, STEADY_FROM = 0.8, TAIL = 0.2;
+
+function sampleVoice(ctx, n, tr, buffer, t0, t1, out) {
+  const rate = Math.pow(2, (n.pitch - samplePitch(n.pitch)) / 12);
+  const release = Math.max(t1, t0 + 0.03), stopAt = release + 0.5;
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(Math.pow(n.vel / 127, 1.4) * SAMPLE_GAIN, t0);
+  env.gain.setTargetAtTime(0, release, 0.07);
+  env.connect(out);
+  const piece = (at, from, dest) => {
+    const node = ctx.createBufferSource();
+    node.buffer = buffer;
+    node.playbackRate.value = rate;
+    applyBends(node.detune, n, tr, t0);
+    node.connect(dest);
+    node.start(at, from);
+    node.stop(stopAt);
+  };
+  const first = (buffer.duration - TAIL) / rate;            // seconds of sound of the whole recording
+  if (!sustained(n.program) || stopAt - t0 <= first || buffer.duration < STEADY_FROM + TAIL + 3 * FADE) {
+    piece(t0, 0, env);
+    return;
+  }
+  const steady = (buffer.duration - TAIL - STEADY_FROM) / rate;
+  let at = t0, length = first, from = 0;
+  for (let k = 0; k < 400 && at < stopAt; k++) {
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(k === 0 ? 1 : 0, at);
+    if (k > 0) gain.gain.linearRampToValueAtTime(1, at + FADE);
+    gain.gain.setValueAtTime(1, at + length - FADE);
+    gain.gain.linearRampToValueAtTime(0, at + length);
+    gain.connect(env);
+    piece(at, from, gain);
+    at += length - FADE;
+    length = steady;
+    from = STEADY_FROM;
+  }
+}
+
+// ---- drums: always synthesized
+const TOM = (hz) => ({ tone: [hz, hz * 0.62, 0.13], decay: 0.28 });
+const HAND = (hz) => ({ tone: [hz, hz * 0.8, 0.05], decay: 0.16 });
+const BLOCK = (hz, decay) => ({ tone: [hz, hz, 0.01], decay: decay });
 const DRUM = {
-  36: { tone: [120, 45, 0.12], decay: 0.22 }, 38: { tone: [190, 150, 0.05], noise: [1800, "bandpass"], decay: 0.16 },
-  42: { noise: [7000, "highpass"], decay: 0.04 }, 46: { noise: [6000, "highpass"], decay: 0.28 },
-  49: { noise: [3800, "highpass"], decay: 1.1 }, 51: { noise: [6500, "highpass"], decay: 0.45 },
-  50: { tone: [170, 110, 0.12], decay: 0.25 }, 47: { tone: [125, 80, 0.14], decay: 0.3 },
+  35: { tone: [105, 42, 0.12], decay: 0.24 }, 36: { tone: [120, 45, 0.12], decay: 0.22 },
+  37: { tone: [800, 500, 0.01], noise: [2500, "bandpass"], decay: 0.05 },
+  38: { tone: [190, 150, 0.05], noise: [1800, "bandpass"], decay: 0.16 }, 39: { noise: [1300, "bandpass"], decay: 0.13 },
+  40: { tone: [210, 160, 0.05], noise: [2400, "bandpass"], decay: 0.14 },
+  41: TOM(85), 43: TOM(100), 45: TOM(115), 47: TOM(125), 48: TOM(150), 50: TOM(170),
+  42: { noise: [7000, "highpass"], decay: 0.04 }, 44: { noise: [6500, "highpass"], decay: 0.06 }, 46: { noise: [6000, "highpass"], decay: 0.28 },
+  49: { noise: [3800, "highpass"], decay: 1.1 }, 57: { noise: [3400, "highpass"], decay: 1.2 }, 52: { noise: [2800, "highpass"], decay: 0.9 },
+  55: { noise: [5200, "highpass"], decay: 0.5 }, 51: { noise: [6500, "highpass"], decay: 0.45 }, 59: { noise: [6000, "highpass"], decay: 0.5 },
+  53: { tone: [3100, 3100, 0.01], noise: [6500, "highpass"], decay: 0.4 }, 54: { noise: [8000, "highpass"], decay: 0.12 },
+  56: BLOCK(560, 0.22), 58: { noise: [900, "bandpass"], decay: 0.5 },
+  60: HAND(400), 61: HAND(300), 62: HAND(330), 63: HAND(280), 64: HAND(200), 65: HAND(260), 66: HAND(190),
+  67: BLOCK(950, 0.2), 68: BLOCK(640, 0.2), 69: { noise: [7500, "highpass"], decay: 0.07 }, 70: { noise: [9000, "highpass"], decay: 0.05 },
+  71: BLOCK(2300, 0.1), 72: BLOCK(2100, 0.35), 73: { noise: [4200, "bandpass"], decay: 0.08 }, 74: { noise: [3800, "bandpass"], decay: 0.3 },
+  75: BLOCK(2500, 0.06), 76: BLOCK(1100, 0.07), 77: BLOCK(800, 0.08), 78: HAND(700), 79: HAND(520),
+  80: BLOCK(4200, 0.08), 81: BLOCK(4200, 0.9),
 };
 
-function drumVoice(n, t0, out) {
-  const ctx = audio, d = DRUM[n.pitch] || { noise: [3000, "bandpass"], decay: 0.08 };
+const noises = new WeakMap();
+function noiseBuffer(ctx) {         // the same noise every time, not a new random one at each run
+  if (!noises.has(ctx)) {
+    const buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), data = buffer.getChannelData(0);
+    let seed = 22222;
+    for (let i = 0; i < data.length; i++) {
+      seed = (seed * 16807) % 2147483647;
+      data[i] = seed / 1073741823.5 - 1;
+    }
+    noises.set(ctx, buffer);
+  }
+  return noises.get(ctx);
+}
+
+function drumVoice(ctx, n, t0, out) {
+  const d = DRUM[n.pitch] || { noise: [3000, "bandpass"], decay: 0.08 };
   const level = Math.pow(n.vel / 127, 1.3) * 0.5;
   if (d.tone) {
     const osc = ctx.createOscillator(), amp = ctx.createGain();
@@ -565,35 +777,35 @@ function drumVoice(n, t0, out) {
   }
   if (d.noise) {
     const srcNode = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), amp = ctx.createGain();
-    srcNode.buffer = noise;
+    srcNode.buffer = noiseBuffer(ctx);
     srcNode.loop = true;
     filter.type = d.noise[1];
     filter.frequency.value = d.noise[0];
     amp.gain.setValueAtTime(level * 0.6, t0);
     amp.gain.exponentialRampToValueAtTime(0.0008, t0 + d.decay);
     srcNode.connect(filter).connect(amp).connect(out);
-    srcNode.start(t0, Math.random());
+    srcNode.start(t0, ((n.on * 7 + n.pitch * 131) % 1000) / 1000);
     srcNode.stop(t0 + d.decay + 0.05);
   }
 }
 
-function play() {
-  if (!model) return;
-  if (!audio) {
-    audio = new (window.AudioContext || window.webkitAudioContext)();
-    noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
-    const data = noise.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  }
-  audio.resume();
-  if (playhead >= model.end) playhead = 0;
-  const m = model, offset = m.tickToSec(playhead), start = audio.currentTime + 0.08;
-  const master = audio.createGain(), limiter = audio.createDynamicsCompressor();
-  master.gain.value = $("volume").value / 100;
-  master.connect(limiter).connect(audio.destination);
+// ---- playback
+function startVoice(ctx, m, n, t0, t1, out, sampled) {
+  const tr = m.tracks[n.track];
+  if (tr.drums) { drumVoice(ctx, n, t0, out); return; }
+  const buffer = sampled ? bank.get(sampleKey(n)) : null;
+  if (buffer) sampleVoice(ctx, n, tr, buffer, t0, t1, out);
+  else melodicVoice(ctx, n, tr, t0, t1, out);
+}
+
+// master -> limiter -> output, and for each track a gain for volume and expression (cc7, cc11) and one for mute
+function mixer(ctx, m, offset, volume) {
+  const master = ctx.createGain(), limiter = ctx.createDynamicsCompressor();
+  master.gain.value = volume;
+  master.connect(limiter).connect(ctx.destination);
   const levels = [], mutes = [], state = [];
   m.tracks.forEach((tr, i) => {
-    const level = audio.createGain(), mute = audio.createGain();
+    const level = ctx.createGain(), mute = ctx.createGain();
     const st = { cc7: 100, cc11: 127, next: 0 };
     while (st.next < tr.cc.length && tr.cc[st.next].sec <= offset) { st["cc" + tr.cc[st.next].num] = tr.cc[st.next].value; st.next++; }
     level.gain.value = (st.cc7 / 127) * (st.cc11 / 127);
@@ -601,6 +813,30 @@ function play() {
     level.connect(mute).connect(master);
     levels.push(level); mutes.push(mute); state.push(st);
   });
+  return { master, levels, mutes, state };
+}
+
+const useSamples = () => standalone && $("sampled").checked;
+
+async function play() {
+  if (!model || loading) return;
+  if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+  audio.resume();
+  const m = model, sampled = useSamples();
+  if (sampled) {
+    loading = true;
+    $("play").disabled = true;
+    $("clock").textContent = t("loading");
+    const failed = await loadSamples(m);
+    loading = false;
+    $("play").disabled = dirty || !model || model.notes.length === 0;
+    draw();
+    if (failed > 0) notice(t("someSynth"));
+    if (model !== m || dirty || playing) return;
+  }
+  if (playhead >= m.end) playhead = 0;
+  const offset = m.tickToSec(playhead), start = audio.currentTime + 0.08;
+  const { master, levels, mutes, state } = mixer(audio, m, offset, $("volume").value / 100);
   let index = 0;
   while (index < m.notes.length && m.notes[index].onSec < offset) index++;
   const pump = () => {
@@ -614,9 +850,8 @@ function play() {
       }
     });
     while (index < m.notes.length && m.notes[index].onSec < horizon) {
-      const n = m.notes[index++], tr = m.tracks[n.track];
-      const t0 = Math.max(audio.currentTime, start + n.onSec - offset), t1 = start + n.offSec - offset;
-      if (tr.drums) drumVoice(n, t0, levels[n.track]); else melodicVoice(n, tr, t0, t1, levels[n.track]);
+      const n = m.notes[index++];
+      startVoice(audio, m, n, Math.max(audio.currentTime, start + n.onSec - offset), start + n.offSec - offset, levels[n.track], sampled);
     }
     if (now >= m.total + 0.4) { stop(); playhead = 0; draw(); }
   };
@@ -641,6 +876,64 @@ function stop() {
   setTimeout(() => master.disconnect(), 200);
   playing = null;
   $("play").textContent = t("play");
+}
+
+// ---- the whole piece as an audio file: the same sound as the playback, computed faster than real time
+const WAV_RATE = 44100, WAV_LIMIT = 900;
+
+function wavBytes(buffer) {
+  const frames = buffer.length, channels = buffer.numberOfChannels, size = frames * channels * 2;
+  const out = new DataView(new ArrayBuffer(44 + size));
+  const text = (at, s) => { for (let i = 0; i < s.length; i++) out.setUint8(at + i, s.charCodeAt(i)); };
+  text(0, "RIFF"); out.setUint32(4, 36 + size, true); text(8, "WAVEfmt ");
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, channels, true);
+  out.setUint32(24, buffer.sampleRate, true); out.setUint32(28, buffer.sampleRate * channels * 2, true);
+  out.setUint16(32, channels * 2, true); out.setUint16(34, 16, true);
+  text(36, "data"); out.setUint32(40, size, true);
+  const data = [];
+  for (let c = 0; c < channels; c++) data.push(buffer.getChannelData(c));
+  let at = 44;
+  for (let i = 0; i < frames; i++) {
+    for (let c = 0; c < channels; c++) {
+      const x = Math.max(-1, Math.min(1, data[c][i]));
+      out.setInt16(at, Math.round(x < 0 ? x * 32768 : x * 32767), true);
+      at += 2;
+    }
+  }
+  return new Uint8Array(out.buffer);
+}
+
+async function renderWav() {
+  const m = model, Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!m || dirty || lastErrors.length > 0 || loading || !Offline) return;
+  if (m.total > WAV_LIMIT) { notice(t("wavTooLong")); return; }
+  const button = $("saveWav"), sampled = useSamples();
+  loading = true;
+  button.disabled = true;
+  button.textContent = t("rendering");
+  try {
+    const failed = sampled ? await loadSamples(m) : 0;
+    const ctx = new Offline(2, Math.ceil((m.total + 2) * WAV_RATE), WAV_RATE), lead = 0.05;
+    const { levels, state } = mixer(ctx, m, 0, 0.8);
+    m.tracks.forEach((tr, i) => {
+      const st = state[i];
+      for (let k = st.next; k < tr.cc.length; k++) {
+        st["cc" + tr.cc[k].num] = tr.cc[k].value;
+        levels[i].gain.setValueAtTime((st.cc7 / 127) * (st.cc11 / 127), tr.cc[k].sec + lead);
+      }
+    });
+    for (const n of m.notes) {
+      if (!muted.has(n.track)) startVoice(ctx, m, n, n.onSec + lead, n.offSec + lead, levels[n.track], sampled);
+    }
+    const rendered = await ctx.startRendering();
+    await saveFile(baseName() + ".wav", wavBytes(rendered), "wav");
+    if (failed > 0) notice(t("someSynth"));
+  } catch (e) {
+    notice(t("wavFailed"));
+  }
+  loading = false;
+  button.textContent = t("saveWav");
+  button.disabled = dirty || lastErrors.length > 0 || !model;
 }
 
 // ------------------------------------------------------------------ files
@@ -711,12 +1004,16 @@ function isDark() {
   return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
 }
 
+function renderSoundNote() {
+  $("soundNote").textContent = t(useSamples() ? "sampledNote" : "synthNote");
+}
+
 function renderTheme() {
   $("theme").textContent = t(isDark() ? "themeLight" : "themeDark");
 }
 
 // A piece travels in the link as "#z=" (deflate) or "#u=" (plain), both base64url of the UTF-8 source.
-const LINK_LIMIT = 60000;
+const LINK_LIMIT = 60000, SOURCE_LIMIT = 1 << 20, FILE_LIMIT = 5 << 20, ROLL_LIMIT = 50000;
 function toBase64Url(bytes) {
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -728,27 +1025,43 @@ function fromBase64Url(text) {
   for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
   return bytes;
 }
-async function pipeBytes(bytes, stream) {
-  const out = new Response(new Blob([bytes]).stream().pipeThrough(stream));
-  return new Uint8Array(await out.arrayBuffer());
+// The bytes that come out of a (de)compression stream; it stops as soon as they are more than 'limit'.
+async function pipeBytes(bytes, stream, limit) {
+  const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) {
+      reader.cancel().catch(() => {});
+      throw new RangeError("too large");
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) { out.set(chunk, at); at += chunk.length; }
+  return out;
 }
 async function shareLink() {
   const bytes = new TextEncoder().encode(src.value);
   let part = "u=" + toBase64Url(bytes);
   if (typeof CompressionStream === "function") {
-    try { part = "z=" + toBase64Url(await pipeBytes(bytes, new CompressionStream("deflate-raw"))); } catch (e) { /* keep the plain form */ }
+    try { part = "z=" + toBase64Url(await pipeBytes(bytes, new CompressionStream("deflate-raw"), LINK_LIMIT)); } catch (e) { /* keep the plain form */ }
   }
-  return part.length > LINK_LIMIT ? null : location.origin + location.pathname + "#" + part;
+  return part.length > LINK_LIMIT || bytes.length > SOURCE_LIMIT ? null : location.origin + location.pathname + "#" + part;
 }
 async function sourceFromLink() {
   const m = /^#([zu])=([A-Za-z0-9_-]+)$/.exec(location.hash);
   if (!m || m[2].length > LINK_LIMIT) return null;
   try {
     let bytes = fromBase64Url(m[2]);
-    if (m[1] === "z") bytes = await pipeBytes(bytes, new DecompressionStream("deflate-raw"));
+    if (m[1] === "z") bytes = await pipeBytes(bytes, new DecompressionStream("deflate-raw"), SOURCE_LIMIT);
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch (e) {
-    notice(t("badLink"));
+    notice(t(e instanceof RangeError ? "linkTooBig" : "badLink"));
     return null;
   }
 }
@@ -764,16 +1077,17 @@ async function saveFile(name, data, kind) {
     // inside Claude a page may only hand over a few file types: .mid goes in a .zip, .loma as .txt
     const downloads = await window.claude.use("downloads");
     if (!downloads) { notice(t("noSave")); return; }
-    const payload = kind === "midi" ? { filename: baseName() + ".zip", data: zipOne(name, data) } : { filename: baseName() + ".txt", data: data };
+    const binary = kind === "midi" || kind === "wav";
+    const payload = binary ? { filename: baseName() + ".zip", data: zipOne(name, data) } : { filename: baseName() + ".txt", data: data };
     try {
       await downloads.save(payload);
-      notice(kind === "midi" ? t("savedZip") : t("savedTxt"));
+      notice(kind === "midi" ? t("savedZip") : kind === "wav" ? t("savedWavZip") : t("savedTxt"));
     } catch (e) {
       notice(e && e.code === "declined" ? t("declined") : t("noSave"));
     }
     return;
   }
-  const url = URL.createObjectURL(new Blob([data], { type: kind === "midi" ? "audio/midi" : "text/plain" }));
+  const url = URL.createObjectURL(new Blob([data], { type: kind === "midi" ? "audio/midi" : kind === "wav" ? "audio/wav" : "text/plain" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -792,6 +1106,7 @@ function setSource(text) {
 }
 
 function openFile(file) {
+  if (file.size > FILE_LIMIT) { notice(t("fileTooBig")); return; }
   const reader = new FileReader();
   reader.onload = () => {
     const bytes = new Uint8Array(reader.result);
@@ -819,11 +1134,20 @@ function applyLanguage() {
   $("linkSpec").href = "https://github.com/manuellomartire/loma/blob/main/" + (lang === "it" ? "SPEC.it.md" : "SPEC.md");
   $("linkPrompt").href = "https://github.com/manuellomartire/loma/blob/main/experiment/" + (lang === "it" ? "prompt.it.md" : "prompt.md");
   renderTheme();
+  renderSoundNote();
+  renderStale();
   $("play").textContent = playing ? t("stop") : t("play");
   const sel = $("examples");
   sel.textContent = "";
   sel.append(new Option(t("example") + "…", ""));
   EXAMPLES.forEach((ex, i) => sel.append(new Option(ex.name, String(i))));
+  const daw = $("daw");
+  daw.textContent = "";
+  for (const step of t("daw")) {
+    const li = document.createElement("li");
+    li.textContent = step;
+    daw.append(li);
+  }
   const cheat = $("cheat");
   cheat.textContent = "";
   for (const [code, text] of t("cheat")) {
@@ -844,10 +1168,11 @@ function markDirty() {
   store.set("loma-draft", src.value);
   if (dirty) return;
   dirty = true;
-  roll.classList.add("stale");
+  renderStale();
   stop();
   $("play").disabled = true;
   $("saveMidi").disabled = true;
+  $("saveWav").disabled = true;
   renderStatus();
 }
 src.addEventListener("input", markDirty);
@@ -914,6 +1239,9 @@ $("theme").addEventListener("click", () => {
 });
 $("saveMidi").addEventListener("click", () => { if (model && lastErrors.length === 0 && !dirty) saveFile(baseName() + ".mid", model.midi, "midi"); });
 $("saveLoma").addEventListener("click", () => saveFile(baseName() + ".loma", src.value, "loma"));
+$("saveWav").addEventListener("click", renderWav);
+$("dawHelp").addEventListener("click", () => { $("dawBox").open = true; $("dawBox").scrollIntoView({ block: "start", behavior: "smooth" }); });
+$("sampled").addEventListener("change", () => { store.set("loma-sampled", $("sampled").checked ? "1" : "0"); stop(); renderSoundNote(); });
 $("lang").addEventListener("click", () => { lang = lang === "it" ? "en" : "it"; store.set("loma-lang", lang); applyLanguage(); });
 window.addEventListener("resize", draw);
 const repaint = () => { renderTheme(); draw(); };
@@ -927,7 +1255,10 @@ if (standalone) {
   const theme = store.get("loma-theme");
   if (theme === "dark" || theme === "light") document.documentElement.setAttribute("data-theme", theme);
   $("share").hidden = false;
+  $("sampledBox").hidden = false;       // recorded instruments come from another site: only where the page can reach it
+  $("sampled").checked = store.get("loma-sampled") !== "0";
 }
+if (!(window.OfflineAudioContext || window.webkitOfflineAudioContext)) $("saveWav").hidden = true;
 src.value = store.get("loma-draft") || EXAMPLES[0].source;
 applyLanguage();
 compile();

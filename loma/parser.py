@@ -3,9 +3,10 @@ import re
 
 from .errors import LomaError, LomaErrors
 from .model import (Song, Track, PStep, Pattern, Swing, Voicing, Chord, Item, Part, TrackLine,
-                    Bar, Repeat, Section, Play, AtEvent, PITCH_CLASS, DRUMS, CHORD_INTERVALS,
+                    Bar, Repeat, Section, Play, AtEvent, PITCH_CLASS, DRUMS, DRUMS_12, CHORD_INTERVALS,
                     CHORDS_01, TONES_01, tone_spec, KEY_MAJOR, KEY_MINOR, VALID_DENOMINATORS,
-                    MAX_TICK, MAX_REPEAT, MAX_DEPTH, DEFAULT_VEL, GATE_PCT, VERSIONS, RESERVED)
+                    MAX_TICK, MAX_REPEAT, MAX_DEPTH, MAX_BARS, DEFAULT_VEL, GATE_PCT, VERSIONS, RESERVED,
+                    ORNAMENT_TICKS, ARP_TICKS)
 from .util import duration_ticks, to_int, closest, hint, ascii_upper
 
 WS = " \t"
@@ -19,6 +20,7 @@ MIDI_PITCH_RE = re.compile(r"m([0-9]+)")
 TRACK_LINE = re.compile(r"([A-Za-z][A-Za-z0-9_]*)(\{[^}]*\})?[ \t]*:(.*)")
 CC_RE = re.compile(r"cc([0-9]+)=([0-9]+)(?:>([0-9]+))?")
 BEND_RE = re.compile(r"bend=(-?[0-9]+)(?:>(-?[0-9]+))?")
+PROGRAM_RE = re.compile(r"program=([0-9]+)")
 CHORD_RE = re.compile(r"([A-G])([#b]?)([^/^]*)(?:\^([0-9]+))?(?:/([A-G])([#b]?))?")
 TOP_KEYWORDS = ("title", "tempo", "meter", "key", "track", "pattern", "swing", "voicing",
                 "section", "play", "at")
@@ -81,6 +83,20 @@ def accidental(acc):
     return 1 if acc == "#" else -1 if acc == "b" else 0
 
 
+def copy_body(body, bars):
+    """A copy of the body of a section for 'section ... from': new bars and repeat blocks, the same track lines."""
+    out = []
+    for node in body:
+        if isinstance(node, Bar):
+            node = Bar(list(node.chords), node.len_ticks, node.tempo, list(node.track_lines), node.line, node.number,
+                       node.meter, node.key, node.uncertain, node.set_meter, node.set_key)
+            bars.append(node)
+        else:
+            node = Repeat(node.times, copy_body(node.body, bars), node.line)
+        out.append(node)
+    return out
+
+
 class _Skip(Exception):
     """A line that depends on a declaration that already failed: skipped without a second error."""
 
@@ -113,7 +129,8 @@ class Scanner:
     def near(self):
         return self.t[self.i:self.i + 12].strip(WS)
 
-    def attrs(self):
+    def attrs(self, track=None):
+        """Attributes in braces. 'track' is given where ornaments are allowed: after a note, a chord or a voicing."""
         if self.peek() != "{":
             return {}
         j = self.t.find("}", self.i)
@@ -121,7 +138,7 @@ class Scanner:
             raise LomaError("E001", "unclosed '{' in attributes", self.line)
         body = self.t[self.i + 1:j]
         self.i = j + 1
-        return self.p.parse_attrs(body, self.line, False)
+        return self.p.parse_attrs(body, self.line, False, track)
 
     def duration(self):
         if self.peek() != "/":
@@ -166,6 +183,13 @@ class Parser:
         self.bad_tracks = set()  # names whose 'track' declaration failed
         self.cur_meter = self.cur_key = None
         self.meter_lost = False
+        self.variant = None             # in a 'section ... from': bar number -> bar of the copy
+        self.variant_done = set()
+        self.variant_lost = None        # first bar number whose length is no longer known
+        self.partial = None             # in a 'bar N' without chords: tracks already replaced
+        self.skip_depth = None          # body of a 'section ... from' whose first line is wrong
+        self.extra_ends = 0
+        self.copied_bars = 0
         self.meter_failed = False
 
     # ------------------------------------------------------------------ helpers
@@ -197,12 +221,51 @@ class Parser:
             raise LomaError("E001", "'%s' is declared more than once" % key, line)
         self.seen.add(key)
 
-    def parse_attrs(self, body, line, line_level):
+    def ornament(self, k, v, track, line):
+        """Value of 'grace', 'trill' or 'arp' (v is None when the attribute is written without '=')."""
+        self.need("1.2", "ornament '%s'" % k, line)
+        if k == "grace":
+            name, slash, dur = (v or "").partition("/")
+            if not name or not PITCH_TOKEN.fullmatch(name):
+                raise LomaError("E001", "grace needs a pitch, e.g. grace=B4 or grace=B4/16, got '%s'" % (v or ""), line)
+            pitch = self.pitch(name, track, line)
+            return (pitch, duration_ticks(dur, line) if slash else ORNAMENT_TICKS)
+        signed = v is not None and SINT_RE.fullmatch(v)
+        n = to_int(v.lstrip("+-"), line) if signed else 0
+        if k == "trill":
+            if track.kind == "drums":
+                if v is not None:
+                    raise LomaError("E001", "on a drum track write 'trill' without a value: it is a roll on the same drum", line)
+                return 0
+            if v is None:
+                return 2
+            if not 1 <= n <= 12:
+                raise LomaError("E001", "trill needs an interval of 1 to 12 semitones (negative: downwards), got '%s'" % v, line)
+        else:
+            if v is None:
+                return ARP_TICKS
+            if not 1 <= n <= 480:
+                raise LomaError("E001", "arp needs 1 to 480 ticks between the notes (negative: from the top), got '%s'" % v, line)
+        return -n if v[0] == "-" else n
+
+    def ornaments_fit(self, attrs, single, line):
+        if single and "arp" in attrs:
+            raise LomaError("E001", "arp needs a chord, e.g. [C4 E4 G4]/2{arp}", line)
+        if not single and "trill" in attrs:
+            raise LomaError("E001", "trill needs a single note, not a chord", line)
+        return attrs
+
+    def parse_attrs(self, body, line, line_level, track=None):
         attrs = {}
         for tok in split_words(body):
-            if "=" not in tok:
+            k, eq, v = tok.partition("=")
+            if k in ("grace", "trill", "arp"):
+                if track is None:
+                    raise LomaError("E001", "'%s' can only follow a note, a chord or a voicing in the content of a line" % k, line)
+                attrs[k] = self.ornament(k, v if eq else None, track, line)
+                continue
+            if not eq:
                 raise LomaError("E001", "invalid attribute '%s' (expected key=value)" % tok, line)
-            k, v = tok.split("=", 1)
             if k == "a":
                 if v not in GATE_PCT:
                     raise LomaError("E001", "invalid articulation '%s' (allowed: leg, norm, stac)" % v, line)
@@ -245,11 +308,15 @@ class Parser:
                 raise LomaError("E006", "pitch %s is outside the MIDI range 0-127" % name, line)
             return value
         if track.kind == "drums":
+            if name in DRUMS_12:
+                self.need("1.2", "drum name '%s'" % name, line)
+                return DRUMS_12[name]
             if name not in DRUMS:
-                text, extra = hint(name, DRUMS)
-                raise LomaError("E001", "unknown drum name '%s' (known: %s).%s" % (name, ", ".join(sorted(DRUMS)), text), line, **extra)
+                known = sorted(list(DRUMS) + (list(DRUMS_12) if self.version >= VERSIONS["1.2"] else []))
+                text, extra = hint(name, known)
+                raise LomaError("E001", "unknown drum name '%s' (known: %s).%s" % (name, ", ".join(known), text), line, **extra)
             return DRUMS[name]
-        if name in DRUMS:
+        if name in DRUMS or name in DRUMS_12:
             raise LomaError("E001", "'%s' is a drum name but track %s is not a drums track" % (name, track.name), line)
         m = PITCH_RE.fullmatch(name)
         if not m:
@@ -308,6 +375,12 @@ class Parser:
             a = self.control_value(m.group(1), -8192, 8191, "pitch bend", sc.line)
             b = None if m.group(2) is None else self.control_value(m.group(2), -8192, 8191, "pitch bend", sc.line)
             return ("bend", 0, a, b)
+        m = PROGRAM_RE.match(sc.t, sc.i)
+        if m:
+            sc.i = m.end()
+            return ("program", 0, self.control_value(m.group(1), 0, 127, "program", sc.line), None)
+        if sc.t.startswith("program=", sc.i):
+            raise LomaError("E001", "a program change is written program=N, with N from 0 to 127", sc.line)
         return None
 
     def lyric(self, sc):
@@ -354,7 +427,7 @@ class Parser:
                     raise LomaError("E001", "empty chord '[]'", line)
                 dur = sc.duration()
                 tie = sc.tie()
-                items.append(Item("chord", line, dur=dur, notes=notes, tie=tie, attrs=sc.attrs()))
+                items.append(Item("chord", line, dur=dur, notes=notes, tie=tie, attrs=self.ornaments_fit(sc.attrs(track), False, line)))
             elif c == "*":
                 self.need("0.3", "voicing '*NAME'", line)
                 if track.kind == "drums":
@@ -365,12 +438,13 @@ class Parser:
                     raise LomaError("E001", "'*' must be followed by a voicing name", line)
                 dur = sc.duration()
                 tie = sc.tie()
-                items.append(Item("voiced", line, dur=dur, name=name, tie=tie, attrs=sc.attrs()))
+                items.append(Item("voiced", line, dur=dur, name=name, tie=tie, attrs=self.ornaments_fit(sc.attrs(track), False, line)))
             else:
                 ctl = self.control(sc)
                 if ctl is not None:
                     kind, num, a, b = ctl
-                    self.need("0.2", "control change" if kind == "cc" else "pitch bend", line)
+                    self.need("1.2" if kind == "program" else "0.2",
+                              {"cc": "control change", "bend": "pitch bend", "program": "program change in the content of a line"}[kind], line)
                     items.append(Item(kind, line, num=num, a=a, b=b, dur=0 if b is None else sc.duration()))
                 else:
                     name = sc.take(PITCH_TOKEN)
@@ -389,7 +463,7 @@ class Parser:
                         value = self.pitch(name, track, line)
                         dur = sc.duration()
                         tie = sc.tie()
-                        items.append(Item("note", line, dur=dur, notes=[(value, {})], tie=tie, attrs=sc.attrs()))
+                        items.append(Item("note", line, dur=dur, notes=[(value, {})], tie=tie, attrs=self.ornaments_fit(sc.attrs(track), True, line)))
             sc.boundary()
         return items
 
@@ -654,10 +728,82 @@ class Parser:
         self.bar_count = 0
         self.cur_meter = self.cur_key = None    # every section starts in the meter and key of the header
         self.meter_lost = False
+        self.variant, self.variant_done, self.variant_lost, self.partial = None, set(), None, None
+        self.skip_depth, self.extra_ends = None, 0
+        if len(words) > 2 and words[2] == "from":
+            self.section_from(words, line)
+            return
         if len(words) != 2:             # the body is still parsed, but the section is not registered
-            raise LomaError("E001", "usage: section NAME", line)
+            raise LomaError("E001", "usage: section NAME, or section NAME from BASE", line)
         name = self.new_name(words[1], "section", self.song.sections, line)
         self.song.sections[name] = self.section
+
+    def section_from(self, words, line):
+        """'section NAME from BASE': a copy of BASE in which 'bar N ...' lines replace single bars."""
+        self.skip_depth = 0             # if this line is wrong, its body is ignored up to 'end'
+        self.need("1.2", "'section NAME from BASE'", line)
+        if len(words) != 4:
+            raise LomaError("E001", "usage: section NAME, or section NAME from BASE", line)
+        base = self.song.sections.get(words[3])
+        if base is None:
+            if words[3] in self.song.failed["section"]:
+                raise _Skip()
+            text, extra = hint(words[3], self.song.sections)
+            raise LomaError("E004", "section '%s' is not defined (it must be defined before this line).%s" % (words[3], text), line, **extra)
+        name = self.new_name(words[1], "section", self.song.sections, line)
+        bars = []
+        body = copy_body(base.body, bars)
+        self.copied_bars += len(bars)
+        if self.copied_bars > MAX_BARS:
+            raise LomaError("E018", "the sections written with 'from' copy more than %d bars" % MAX_BARS, line)
+        self.section.body = body
+        self.stack = [body]
+        self.variant = {bar.number: bar for bar in bars}
+        self.skip_depth = None
+        self.song.sections[name] = self.section
+
+    def variant_bar(self, words, line):
+        """'bar N CHORDS [options]' replaces bar N; 'bar N' alone replaces only the tracks written under it."""
+        self.close_bar()
+        self.skip_bar = True            # stays True if this line fails
+        if len(words) < 2 or not INT_RE.fullmatch(words[1]):
+            raise LomaError("E001", "in a section written with 'from', a bar line gives the number of the bar it replaces: "
+                                    "'bar N CHORDS' or 'bar N'", line)
+        number = to_int(words[1], line)
+        target = self.variant.get(number)
+        if target is None:
+            raise LomaError("E004", "there is no bar %d to replace (the section has %d bars)" % (number, len(self.variant)), line)
+        if number in self.variant_done:
+            raise LomaError("E001", "bar %d is already replaced in this section" % number, line)
+        self.variant_done.add(number)
+        chords = []
+        try:
+            len_ticks, tempo, meter, key = self.bar_options(words[1:], line, chords)
+        except LomaError:
+            if any(w.startswith("meter=") for w in words[2:]) and (self.variant_lost is None or number < self.variant_lost):
+                self.variant_lost = number
+            raise
+        if chords:
+            target.chords, target.len_ticks, target.tempo = chords, len_ticks, tempo
+            target.set_meter, target.set_key, target.track_lines, target.line = meter, key, [], line
+            self.partial = None
+        elif len(words) > 2:
+            raise LomaError("E001", "to change the options of bar %d write its chords too: 'bar %d CHORDS ...'" % (number, number), line)
+        else:
+            self.partial = set()
+        self.bar = target
+        self.skip_bar = False
+
+    def rescope(self):
+        """Meter and key in effect in each bar of a section written with 'from', as if it were written in full."""
+        bars = sorted(self.variant.values(), key=lambda bar: bar.number)
+        meter = key = None
+        for bar in bars:
+            meter = bar.set_meter or meter
+            key = bar.set_key or key
+            bar.meter, bar.key = meter, key
+            if self.variant_lost is not None and bar.number >= self.variant_lost:
+                bar.uncertain = True
 
     def cmd_play(self, words, line):
         if len(words) < 2 or not NAME_RE.fullmatch(words[1]):
@@ -675,7 +821,7 @@ class Parser:
         self.song.plays.append(Play(words[1], times, transpose, line))
 
     def cmd_at(self, code, line):
-        usage = "usage: at TICK TRACK PITCH d=TICKS [v=VEL] | at TICK TRACK ccN=V | at TICK TRACK bend=V | at TICK TRACK \"text\" | at TICK tempo=BPM | at TICK meter=N/D | at TICK key=K"
+        usage = "usage: at TICK TRACK PITCH d=TICKS [v=VEL] | at TICK TRACK ccN=V | at TICK TRACK bend=V | at TICK TRACK program=N | at TICK TRACK \"text\" | at TICK tempo=BPM | at TICK meter=N/D | at TICK key=K"
         m = re.fullmatch(r"at[ \t]+([0-9]+)[ \t]+(.+)", code)
         if not m:
             raise LomaError("E001", usage, line)
@@ -717,7 +863,7 @@ class Parser:
         ctl = self.control(sc)
         if ctl is not None:
             kind, num, a, b = ctl
-            self.need("1.0", "'at' with %s" % kind, line)
+            self.need("1.2" if kind == "program" else "1.0", "'at' with %s" % kind, line)
             if b is not None or not sc.eof():
                 raise LomaError("E001", usage, line)
             self.song.ats.append(AtEvent(kind, tick, line, track=track, num=num, value=a))
@@ -748,6 +894,9 @@ class Parser:
 
     def close_section(self):
         self.close_bar()
+        if self.variant is not None:
+            self.rescope()
+        self.variant = self.partial = self.skip_depth = None
         self.section = None
         self.stack = []
         self.repeats = []
@@ -770,7 +919,8 @@ class Parser:
             self.cur_meter = meter
         if key is not None:
             self.cur_key = key
-        self.bar = Bar(chords, len_ticks, tempo, [], line, self.bar_count, self.cur_meter, self.cur_key, self.meter_lost)
+        self.bar = Bar(chords, len_ticks, tempo, [], line, self.bar_count, self.cur_meter, self.cur_key, self.meter_lost,
+                       meter, key)
         self.stack[-1].append(self.bar)
         self.skip_bar = False
 
@@ -866,6 +1016,9 @@ class Parser:
             raise LomaError("E001", "track line before any 'bar'", line)
         name, attr_text, content = m.group(1), m.group(2), m.group(3)
         track = self.track_by_name(name, line)
+        if self.partial is not None and track.index not in self.partial:
+            self.partial.add(track.index)       # 'bar N' without chords: the first line of a track drops its old lines
+            self.bar.track_lines = [tl for tl in self.bar.track_lines if tl.track is not track]
         voice = sum(1 for tl in self.bar.track_lines if tl.track is track)
         if voice and self.version < VERSIONS["1.1"]:
             raise LomaError("E001", "track %s already has a line in this bar (several voices on one track need 'loma 1.1')" % name, line)
@@ -889,6 +1042,28 @@ class Parser:
 
     def section_line(self, code, words, line):
         first = words[0]
+        if self.skip_depth is not None:         # the body of a 'section ... from' whose first line is wrong
+            if first == "repeat":
+                self.skip_depth += 1
+            elif first == "end" and len(words) == 1:
+                if self.skip_depth:
+                    self.skip_depth -= 1
+                else:
+                    self.close_section()
+            return
+        if self.variant is not None and (first in ("bar", "repeat") or (first == "end" and len(words) == 1)):
+            if first == "bar":
+                self.variant_bar(words, line)
+            elif first == "repeat":
+                self.close_bar()
+                self.skip_bar = True
+                self.extra_ends += 1
+                raise LomaError("E001", "a section written with 'from' cannot contain 'repeat': it only replaces bars with 'bar N ...'", line)
+            elif self.extra_ends:
+                self.extra_ends -= 1
+            else:
+                self.close_section()
+            return
         if first == "end" and len(words) == 1:
             self.close_bar()
             if len(self.stack) > 1:

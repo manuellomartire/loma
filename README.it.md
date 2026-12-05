@@ -43,7 +43,7 @@ Provalo online: **https://manuellomartire.github.io/loma/**
 
 `docs/index.html` è una pagina web che gira tutta nel browser: incolli o modifichi il LOMA, premi Compila (o Ctrl/⌘+Invio), leggi gli errori accanto alle righe (e li copi per l'AI che ha scritto il file), ascolti il risultato su un piano roll, scarichi il file MIDI, apri un file `.mid` per trasformarlo in LOMA, oppure copi un link che contiene il brano. Contiene il compilatore JavaScript, quindi non serve un server. È pubblicata con GitHub Pages: in un fork scegli la cartella `docs` del ramo principale nelle impostazioni del repository.
 
-Il suono viene da un piccolo sintetizzatore dentro la pagina, non da strumenti veri. Dopo aver cambiato `js/loma.js`, gli esempi o `docs/playground.src.html`, ricostruisci la pagina con `python3 tools/build_web.py`.
+Nella pagina pubblicata gli strumenti melodici sono registrazioni: singole note del sound font FluidR3_GM (CC BY 3.0), caricate da gleitz.github.io solo quando un brano ne ha bisogno. La batteria, ogni strumento che non si riesce a caricare e la pagina quando è incorporata in un altro sito usano un piccolo sintetizzatore dentro la pagina. "Scarica WAV" salva l'audio che senti; a differenza del file MIDI, l'audio non è garantito identico byte per byte. Dopo aver cambiato `js/loma.js`, gli esempi o `docs/playground.src.html`, ricostruisci la pagina con `python3 tools/build_web.py`.
 
 ## Uso
 
@@ -67,6 +67,18 @@ E005 line 9: unknown chord 'Cmaj'. Did you mean 'C'?
 E003 line 14 bar 2 (Ab) track RH: bar length mismatch. Expected 1920 ticks, got 1680. Missing 240 ticks (= /8).
 ```
 
+## Scegliere i propri suoni: FL Studio e le altre DAW
+
+Un file `.mid` contiene le note, non i suoni: ogni programma musicale lo apre e ti lascia scegliere lo strumento di ogni traccia. LOMA scrive una traccia MIDI per ogni `track`, con il suo nome. In FL Studio:
+
+1. Scegli *File > Import > MIDI file* e seleziona il file, oppure trascinalo sul desktop di FL Studio.
+2. Nella finestra *Import MIDI data* attiva *Start new project* e *Create one channel per track*.
+3. *Channel type*: *FLEX* dà a ogni traccia un suono General MIDI pronto da ascoltare; *MIDI Out* lascia i canali vuoti, da collegare ai tuoi plugin.
+4. Attiva *Import time signatures* se il brano cambia metro, e lascia spento *Realign events*.
+5. Premi *Accept* e sostituisci lo strumento di ogni canale con il suono che vuoi.
+
+Controlla che il tempo del progetto sia quello del brano. Il pedale e gli altri controller possono dover essere importati a parte, dall'Event Editor. LOMA non scrive file di progetto `.flp`: il formato non è pubblico, e un progetto che non si può verificare in FL Studio sarebbe peggio di un file MIDI che si apre sempre. Le altre DAW (Ableton Live, Logic, GarageBand, Reaper, Cubase, MuseScore) aprono lo stesso file, di solito trascinandolo in un progetto vuoto.
+
 ## Cosa contiene
 
 | Cartella | Contenuto |
@@ -74,11 +86,11 @@ E003 line 14 bar 2 (Ab) track RH: bar length mismatch. Expected 1920 ticks, got 
 | `loma/` | Compilatore di riferimento in Python: parser, espansione, eventi, scrittura MIDI, decompilatore, riga di comando |
 | `js/` | Seconda implementazione in JavaScript (Node.js e browser), usata per verificare la conformità |
 | `docs/` | La pagina web del playground: `index.html` è autosufficiente e si può servire con GitHub Pages |
-| `conformance/` | Suite di conformità: 102 file validi con i byte attesi, 126 file con gli errori attesi, e il programma che li confronta |
+| `conformance/` | Suite di conformità: 108 file validi con i byte attesi, 136 file con gli errori attesi, e il programma che li confronta |
 | `spec/` | Grammatica EBNF |
 | `tests/` | Test automatici |
 | `tools/` | Rigenerazione della suite, confronto su file casuali fra le due implementazioni, costruzione della pagina web |
-| `examples/` | Brani di esempio, compresi `showcase.loma`, che usa ogni costrutto della 1.0, e `carillon.loma` per la 1.1 |
+| `examples/` | Brani di esempio, compresi `showcase.loma`, che usa ogni costrutto della 1.0, `carillon.loma` per la 1.1 e `serenata.loma` per la 1.2 |
 | `experiment/` | Materiale per l'esperimento con più AI: consegna, raccolta dei file, misure |
 | `editors/vscode/` | Evidenziazione della sintassi per Visual Studio Code |
 
@@ -93,7 +105,7 @@ python3 tools/fuzz_compare.py --count 5000                  # file casuali: Pyth
 
 Che cosa è verificato:
 
-- **Stessi byte da due implementazioni.** Il compilatore Python e quello JavaScript producono gli stessi eventi e gli stessi byte su tutti i 228 casi della suite e su migliaia di file generati a caso, validi e non.
+- **Stessi byte da due implementazioni.** Il compilatore Python e quello JavaScript producono gli stessi eventi e gli stessi byte su tutti i 244 casi della suite e su migliaia di file generati a caso, validi e non.
 - **Byte calcolati a mano.** Il file minimo di [SPEC.it.md §16.1](SPEC.it.md#161-esempio-con-i-byte-attesi) è stato calcolato a mano dalla specifica e coincide con l'output.
 - **Andata e ritorno.** Ogni MIDI della suite, decompilato e ricompilato, torna identico.
 
@@ -120,6 +132,7 @@ Che cosa **non** è verificato:
 | Da MIDI a LOMA, testi cantati, evidenziazione della sintassi | Fatto |
 | Compilatore 1.1 — errori in un solo giro, suggerimenti, link nel playground | Fatto |
 | Linguaggio 1.1 — cambi di metro e di tonalità, più voci su un track | Fatto |
+| Linguaggio 1.2 — varianti di sezione, ornamenti, cambi di strumento, tutte le percussioni General MIDI | Fatto |
 
 ## Contribuire
 

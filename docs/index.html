@@ -82,6 +82,7 @@ nav a:hover, nav button:hover { background: none; color: var(--ink); }
 #status.bad { color: var(--bad); }
 #status.stale { color: var(--muted); font-weight: 400; }
 #roll.stale { opacity: 0.35; }
+#staleNote { margin: 0; padding: 6px 10px; border: 1px solid var(--bad); color: var(--bad); font-size: 13px; }
 .facts dd, #clock { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
 #errors { list-style: none; margin: 0; padding: 0; max-height: 230px; overflow: auto; border-top: 1px solid var(--faint); }
 #errors:empty { border: 0; }
@@ -92,6 +93,7 @@ nav a:hover, nav button:hover { background: none; color: var(--ink); }
 #errors .msg { font-size: 13.5px; overflow-wrap: anywhere; }
 .stage { display: flex; flex-direction: column; gap: 10px; }
 #roll { display: block; width: 100%; height: 300px; background: var(--paper); border: 1px solid var(--rule); cursor: crosshair; touch-action: manipulation; }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .vol { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .vol input { width: 96px; accent-color: var(--ink); }
 #tracks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
@@ -106,6 +108,10 @@ nav a:hover, nav button:hover { background: none; color: var(--ink); }
 #notice { font-size: 13.5px; margin: 0; padding: 6px 8px; border: 1px dashed var(--rule); overflow-wrap: anywhere; }
 details { border-top: 1px solid var(--rule); padding-top: 10px; }
 summary { cursor: pointer; font-weight: 600; }
+.daw { margin: 10px 0 14px; max-width: 760px; font-size: 14px; }
+.daw ol { margin: 8px 0; padding-left: 22px; }
+.daw li { padding: 3px 0; }
+.daw p { margin: 0; }
 .cheat { margin: 10px 0 0; max-width: 860px; }
 .cheat div { display: grid; grid-template-columns: minmax(0, 19em) minmax(0, 1fr); gap: 14px; font-size: 13.5px; padding: 4px 0;
   border-bottom: 1px solid var(--faint); }
@@ -159,20 +165,33 @@ summary { cursor: pointer; font-weight: 600; }
           <button id="rewind" type="button" data-t="rewind"></button>
           <span id="clock">0:00 / 0:00</span>
           <span class="grow"></span>
+          <label class="check" id="sampledBox" hidden><input id="sampled" type="checkbox" checked><span data-t="sampled"></span></label>
           <label class="vol"><span data-t="volume"></span><input id="volume" type="range" min="0" max="100" value="70"></label>
         </div>
+        <p id="staleNote" hidden></p>
         <canvas id="roll" tabindex="0" role="img" aria-label="Piano roll"></canvas>
         <div id="tracks"></div>
-        <p class="note" data-t="synthNote"></p>
+        <p class="note" id="soundNote"></p>
       </div>
       <dl class="facts" id="facts"></dl>
       <div class="row">
         <button id="saveMidi" type="button" data-t="saveMidi"></button>
         <button id="saveLoma" type="button" data-t="saveLoma"></button>
+        <button id="saveWav" type="button" data-t="saveWav"></button>
+        <button id="dawHelp" type="button">FL Studio</button>
       </div>
       <p class="note" data-t="convertNote"></p>
     </section>
   </div>
+
+  <details id="dawBox">
+    <summary data-t="dawTitle"></summary>
+    <div class="daw">
+      <p data-t="dawIntro"></p>
+      <ol id="daw"></ol>
+      <p class="note" data-t="dawNote"></p>
+    </div>
+  </details>
 
   <details>
     <summary data-t="cheatTitle"></summary>
@@ -183,7 +202,7 @@ summary { cursor: pointer; font-weight: 600; }
 <script>
 const LOMA = (function () {
   const module = { exports: {} };
-// LOMA 1.0 - second implementation (JavaScript, no dependencies).
+// LOMA - second implementation (JavaScript, no dependencies).
 // It exists to check conformance: for every input it must produce the same events and the
 // same MIDI bytes as the Python reference compiler. All arithmetic is on integers.
 // The compiler and the decompiler use only standard JavaScript, so the same file runs in
@@ -204,12 +223,21 @@ const MAX_DIGITS = 9;
 const DEFAULT_VEL = 80;
 const VALID_DENOMINATORS = [1, 2, 4, 8, 16, 32, 64];
 const GATE_PCT = new Map([["leg", 100], ["norm", 90], ["stac", 50]]);
-const VERSIONS = new Map([["0.1", 1], ["0.2", 2], ["0.3", 3], ["1.0", 10], ["1.1", 11]]);
+const VERSIONS = new Map([["0.1", 1], ["0.2", 2], ["0.3", 3], ["1.0", 10], ["1.1", 11], ["1.2", 12]]);
 const RESERVED = new Set(["loma", "title", "tempo", "meter", "key", "track", "pattern", "swing",
   "voicing", "section", "play", "at", "bar", "end", "repeat", "use", "from", "r", "pedal", "bend", "drums"]);
 const PITCH_CLASS = new Map([["C", 0], ["D", 2], ["E", 4], ["F", 5], ["G", 7], ["A", 9], ["B", 11]]);
 const DRUMS = new Map([["kick", 36], ["snare", 38], ["hat", 42], ["ohat", 46], ["crash", 49],
   ["ride", 51], ["tom1", 50], ["tom2", 47]]);
+// since 1.2: the rest of the General MIDI percussion map (keys 35-81)
+const DRUMS_12 = new Map([["kick2", 35], ["rim", 37], ["clap", 39], ["snare2", 40], ["ftom2", 41], ["ftom", 43], ["phat", 44],
+  ["ltom", 45], ["htom", 48], ["china", 52], ["bell", 53], ["tamb", 54], ["splash", 55], ["cowbell", 56], ["crash2", 57],
+  ["vibraslap", 58], ["ride2", 59], ["hbongo", 60], ["lbongo", 61], ["mconga", 62], ["hconga", 63], ["lconga", 64],
+  ["htimbale", 65], ["ltimbale", 66], ["hagogo", 67], ["lagogo", 68], ["cabasa", 69], ["maracas", 70],
+  ["swhistle", 71], ["lwhistle", 72], ["sguiro", 73], ["lguiro", 74], ["claves", 75], ["hwood", 76], ["lwood", 77],
+  ["mcuica", 78], ["ocuica", 79], ["mtriangle", 80], ["triangle", 81]]);
+const ORNAMENT_TICKS = 60;      // a 32nd note: default length of a grace note and of each note of a trill
+const ARP_TICKS = 30;           // default distance between the notes of a rolled chord
 const CHORDS_01 = new Map([["", [0, 4, 7]], ["m", [0, 3, 7]], ["7", [0, 4, 7, 10]], ["maj7", [0, 4, 7, 11]],
   ["m7", [0, 3, 7, 10]], ["dim", [0, 3, 6]], ["aug", [0, 4, 8]], ["sus2", [0, 2, 7]], ["sus4", [0, 5, 7]]]);
 const CHORDS_03 = new Map([["5", [0, 7]], ["6", [0, 4, 7, 9]], ["m6", [0, 3, 7, 9]], ["dim7", [0, 3, 6, 9]],
@@ -225,7 +253,7 @@ const KEY_MINOR = new Map([["A", 0], ["E", 1], ["B", 2], ["F#", 3], ["C#", 4], [
   ["D", -1], ["G", -2], ["C", -3], ["F", -4], ["Bb", -5], ["Eb", -6], ["Ab", -7]]);
 const TOP_KEYWORDS = new Set(["title", "tempo", "meter", "key", "track", "pattern", "swing", "voicing",
   "section", "play", "at"]);
-const ORDER = new Map([["meter", -2], ["key", -1], ["tempo", 0], ["note_off", 1], ["cc", 2], ["bend", 2], ["lyric", 2], ["note_on", 3]]);
+const ORDER = new Map([["meter", -2], ["key", -1], ["tempo", 0], ["note_off", 1], ["cc", 2], ["bend", 2], ["lyric", 2], ["program", 2], ["note_on", 3]]);
 
 // ---------------------------------------------------------------------------- errors
 
@@ -262,6 +290,21 @@ class LomaErrors extends Error {
     super(uniq.length + " error(s)");
     this.errors = uniq;
   }
+}
+
+// A copy of the body of a section for 'section ... from': new bars and repeat blocks, the same track lines.
+function copyBody(body, bars) {
+  const out = [];
+  for (const node of body) {
+    if (node.isBar) {
+      const bar = Object.assign({}, node, { chords: node.chords.slice(), trackLines: node.trackLines.slice() });
+      bars.push(bar);
+      out.push(bar);
+    } else {
+      out.push({ isBar: false, times: node.times, body: copyBody(node.body, bars), line: node.line });
+    }
+  }
+  return out;
 }
 
 class Skip extends Error {}
@@ -410,6 +453,8 @@ const INT_Y = /[0-9]+/y;
 const DUR_TOKEN_Y = /#[0-9]+|[0-9]+(?:\.\.|\.|t|q|x[0-9]+\/[0-9]+)?/y;
 const CC_Y = /cc([0-9]+)=([0-9]+)(?:>([0-9]+))?/y;
 const BEND_Y = /bend=(-?[0-9]+)(?:>(-?[0-9]+))?/y;
+const PROGRAM_Y = /program=([0-9]+)/y;
+const PITCH_TOKEN_FULL = /^[A-Za-z][A-Za-z0-9#\-]*$/;
 const PITCH_FULL = /^([A-G])([#b]?)(-?[0-9]+)$/;
 const MIDI_PITCH_FULL = /^m([0-9]+)$/;
 const TRACK_LINE = /^([A-Za-z][A-Za-z0-9_]*)(\{[^}]*\})?[ \t]*:([^]*)$/;
@@ -523,13 +568,14 @@ class Scanner {
     return trim(this.t.slice(this.i, this.i + 12));
   }
 
-  attrs() {
+  // Attributes in braces. 'track' is given where ornaments are allowed: after a note, a chord or a voicing.
+  attrs(track) {
     if (this.peek() !== "{") return {};
     const j = this.t.indexOf("}", this.i);
     if (j < 0) throw new LomaError("E001", "unclosed '{' in attributes", this.line);
     const body = this.t.slice(this.i + 1, j);
     this.i = j + 1;
-    return this.p.parseAttrs(body, this.line, false);
+    return this.p.parseAttrs(body, this.line, false, track === undefined ? null : track);
   }
 
   duration() {
@@ -587,6 +633,13 @@ class Parser {
     this.curMeter = null;
     this.curKey = null;
     this.meterLost = false;
+    this.variant = null;                // in a 'section ... from': bar number -> bar of the copy
+    this.variantDone = new Set();
+    this.variantLost = null;            // first bar number whose length is no longer known
+    this.partial = null;                // in a 'bar N' without chords: tracks already replaced
+    this.skipDepth = null;              // body of a 'section ... from' whose first line is wrong
+    this.extraEnds = 0;
+    this.copiedBars = 0;
   }
 
   need(ver, feature, line) {
@@ -617,11 +670,51 @@ class Parser {
     this.seen.add(key);
   }
 
-  parseAttrs(body, line, lineLevel) {
+  // Value of 'grace', 'trill' or 'arp' (v is null when the attribute is written without '=').
+  ornament(k, v, track, line) {
+    this.need("1.2", "ornament '" + k + "'", line);
+    if (k === "grace") {
+      const [name, slash, dur] = partition(v === null ? "" : v, "/");
+      if (!PITCH_TOKEN_FULL.test(name)) {
+        throw new LomaError("E001", "grace needs a pitch, e.g. grace=B4 or grace=B4/16, got '" + (v === null ? "" : v) + "'", line);
+      }
+      const pitch = this.pitch(name, track, line);
+      return [pitch, slash ? durationTicks(dur, line) : ORNAMENT_TICKS];
+    }
+    const signed = v !== null && SINT_FULL.test(v);
+    const n = signed ? toInt(v.replace(/^[+-]/, ""), line) : 0;
+    if (k === "trill") {
+      if (track.kind === "drums") {
+        if (v !== null) throw new LomaError("E001", "on a drum track write 'trill' without a value: it is a roll on the same drum", line);
+        return 0;
+      }
+      if (v === null) return 2;
+      if (n < 1 || n > 12) throw new LomaError("E001", "trill needs an interval of 1 to 12 semitones (negative: downwards), got '" + v + "'", line);
+    } else {
+      if (v === null) return ARP_TICKS;
+      if (n < 1 || n > 480) throw new LomaError("E001", "arp needs 1 to 480 ticks between the notes (negative: from the top), got '" + v + "'", line);
+    }
+    return v[0] === "-" ? -n : n;
+  }
+
+  ornamentsFit(attrs, single, line) {
+    if (single && "arp" in attrs) throw new LomaError("E001", "arp needs a chord, e.g. [C4 E4 G4]/2{arp}", line);
+    if (!single && "trill" in attrs) throw new LomaError("E001", "trill needs a single note, not a chord", line);
+    return attrs;
+  }
+
+  parseAttrs(body, line, lineLevel, track) {
     const attrs = {};
     for (const tok of splitWords(body)) {
-      if (!tok.includes("=")) throw new LomaError("E001", "invalid attribute '" + tok + "' (expected key=value)", line);
-      const [k, , v] = partition(tok, "=");
+      const [k, eq, v] = partition(tok, "=");
+      if (k === "grace" || k === "trill" || k === "arp") {
+        if (track === undefined || track === null) {
+          throw new LomaError("E001", "'" + k + "' can only follow a note, a chord or a voicing in the content of a line", line);
+        }
+        attrs[k] = this.ornament(k, eq ? v : null, track, line);
+        continue;
+      }
+      if (!eq) throw new LomaError("E001", "invalid attribute '" + tok + "' (expected key=value)", line);
       if (k === "a") {
         if (!GATE_PCT.has(v)) throw new LomaError("E001", "invalid articulation '" + v + "' (allowed: leg, norm, stac)", line);
         attrs.a = v;
@@ -660,13 +753,18 @@ class Parser {
       return value;
     }
     if (track.kind === "drums") {
+      if (DRUMS_12.has(name)) {
+        this.need("1.2", "drum name '" + name + "'", line);
+        return DRUMS_12.get(name);
+      }
       if (!DRUMS.has(name)) {
-        const [text, extra] = hint(name, DRUMS.keys());
-        throw new LomaError("E001", "unknown drum name '" + name + "' (known: " + Array.from(DRUMS.keys()).sort().join(", ") + ")." + text, line, extra);
+        const known = Array.from(DRUMS.keys()).concat(this.version >= VERSIONS.get("1.2") ? Array.from(DRUMS_12.keys()) : []).sort();
+        const [text, extra] = hint(name, known);
+        throw new LomaError("E001", "unknown drum name '" + name + "' (known: " + known.join(", ") + ")." + text, line, extra);
       }
       return DRUMS.get(name);
     }
-    if (DRUMS.has(name)) throw new LomaError("E001", "'" + name + "' is a drum name but track " + track.name + " is not a drums track", line);
+    if (DRUMS.has(name) || DRUMS_12.has(name)) throw new LomaError("E001", "'" + name + "' is a drum name but track " + track.name + " is not a drums track", line);
     m = PITCH_FULL.exec(name);
     if (!m) throw new LomaError("E001", "invalid pitch name '" + name + "'", line);
     const value = 12 * (toInt(m[3], line) + 1) + PITCH_CLASS.get(m[1]) + accidental(m[2]);
@@ -725,6 +823,11 @@ class Parser {
       const b = m[2] === undefined ? null : this.controlValue(m[2], -8192, 8191, "pitch bend", sc.line);
       return ["bend", 0, a, b];
     }
+    m = sc.match(PROGRAM_Y);
+    if (m) return ["program", 0, this.controlValue(m[1], 0, 127, "program", sc.line), null];
+    if (sc.t.startsWith("program=", sc.i)) {
+      throw new LomaError("E001", "a program change is written program=N, with N from 0 to 127", sc.line);
+    }
     return null;
   }
 
@@ -769,7 +872,7 @@ class Parser {
         if (notes.length === 0) throw new LomaError("E001", "empty chord '[]'", line);
         const dur = sc.duration();
         const tie = sc.tie();
-        items.push({ kind: "chord", line: line, dur: dur, notes: notes, tie: tie, attrs: sc.attrs() });
+        items.push({ kind: "chord", line: line, dur: dur, notes: notes, tie: tie, attrs: this.ornamentsFit(sc.attrs(track), false, line) });
       } else if (c === "*") {
         this.need("0.3", "voicing '*NAME'", line);
         if (track.kind === "drums") throw new LomaError("E001", "voicings cannot be used on drum tracks", line);
@@ -778,12 +881,13 @@ class Parser {
         if (!name) throw new LomaError("E001", "'*' must be followed by a voicing name", line);
         const dur = sc.duration();
         const tie = sc.tie();
-        items.push({ kind: "voiced", line: line, dur: dur, name: name, tie: tie, attrs: sc.attrs() });
+        items.push({ kind: "voiced", line: line, dur: dur, name: name, tie: tie, attrs: this.ornamentsFit(sc.attrs(track), false, line) });
       } else {
         const ctl = this.control(sc);
         if (ctl !== null) {
           const [kind, num, a, b] = ctl;
-          this.need("0.2", kind === "cc" ? "control change" : "pitch bend", line);
+          this.need(kind === "program" ? "1.2" : "0.2",
+            { cc: "control change", bend: "pitch bend", program: "program change in the content of a line" }[kind], line);
           items.push({ kind: kind, line: line, num: num, a: a, b: b, dur: b === null ? 0 : sc.duration() });
         } else {
           const name = sc.take(PITCH_TOKEN_Y);
@@ -800,7 +904,7 @@ class Parser {
             const value = this.pitch(name, track, line);
             const dur = sc.duration();
             const tie = sc.tie();
-            items.push({ kind: "note", line: line, dur: dur, notes: [[value, {}]], tie: tie, attrs: sc.attrs() });
+            items.push({ kind: "note", line: line, dur: dur, notes: [[value, {}]], tie: tie, attrs: this.ornamentsFit(sc.attrs(track), true, line) });
           }
         }
       }
@@ -1084,9 +1188,97 @@ class Parser {
     this.curMeter = null;               // every section starts in the meter and key of the header
     this.curKey = null;
     this.meterLost = false;
-    if (words.length !== 2) throw new LomaError("E001", "usage: section NAME", line);
+    this.variant = null;
+    this.variantDone = new Set();
+    this.variantLost = null;
+    this.partial = null;
+    this.skipDepth = null;
+    this.extraEnds = 0;
+    if (words.length > 2 && words[2] === "from") {
+      this.sectionFrom(words, line);
+      return;
+    }
+    if (words.length !== 2) throw new LomaError("E001", "usage: section NAME, or section NAME from BASE", line);
     const name = this.newName(words[1], "section", (n) => this.song.sections.has(n), line);
     this.song.sections.set(name, this.section);
+  }
+
+  // 'section NAME from BASE': a copy of BASE in which 'bar N ...' lines replace single bars.
+  sectionFrom(words, line) {
+    this.skipDepth = 0;                 // if this line is wrong, its body is ignored up to 'end'
+    this.need("1.2", "'section NAME from BASE'", line);
+    if (words.length !== 4) throw new LomaError("E001", "usage: section NAME, or section NAME from BASE", line);
+    const base = this.song.sections.get(words[3]);
+    if (base === undefined) {
+      if (this.song.failed.section.has(words[3])) throw new Skip();
+      const [text, extra] = hint(words[3], this.song.sections.keys());
+      throw new LomaError("E004", "section '" + words[3] + "' is not defined (it must be defined before this line)." + text, line, extra);
+    }
+    const name = this.newName(words[1], "section", (n) => this.song.sections.has(n), line);
+    const bars = [];
+    const body = copyBody(base.body, bars);
+    this.copiedBars += bars.length;
+    if (this.copiedBars > MAX_BARS) throw new LomaError("E018", "the sections written with 'from' copy more than " + MAX_BARS + " bars", line);
+    this.section.body = body;
+    this.stack = [body];
+    this.variant = new Map(bars.map((bar) => [bar.number, bar]));
+    this.skipDepth = null;
+    this.song.sections.set(name, this.section);
+  }
+
+  // 'bar N CHORDS [options]' replaces bar N; 'bar N' alone replaces only the tracks written under it.
+  variantBar(words, line) {
+    this.closeBar();
+    this.skipBar = true;                // stays true if this line fails
+    if (words.length < 2 || !INT_FULL.test(words[1])) {
+      throw new LomaError("E001", "in a section written with 'from', a bar line gives the number of the bar it replaces: " +
+        "'bar N CHORDS' or 'bar N'", line);
+    }
+    const number = toInt(words[1], line);
+    const target = this.variant.get(number);
+    if (target === undefined) {
+      throw new LomaError("E004", "there is no bar " + number + " to replace (the section has " + this.variant.size + " bars)", line);
+    }
+    if (this.variantDone.has(number)) throw new LomaError("E001", "bar " + number + " is already replaced in this section", line);
+    this.variantDone.add(number);
+    const chords = [];
+    let options;
+    try {
+      options = this.barOptions(words.slice(1), line, chords);
+    } catch (e) {
+      if (e instanceof LomaError && words.slice(2).some((w) => w.startsWith("meter=")) &&
+          (this.variantLost === null || number < this.variantLost)) this.variantLost = number;
+      throw e;
+    }
+    if (chords.length > 0) {
+      target.chords = chords;
+      target.lenTicks = options.lenTicks;
+      target.tempo = options.tempo;
+      target.setMeter = options.meter;
+      target.setKey = options.key;
+      target.trackLines = [];
+      target.line = line;
+      this.partial = null;
+    } else if (words.length > 2) {
+      throw new LomaError("E001", "to change the options of bar " + number + " write its chords too: 'bar " + number + " CHORDS ...'", line);
+    } else {
+      this.partial = new Set();
+    }
+    this.bar = target;
+    this.skipBar = false;
+  }
+
+  // Meter and key in effect in each bar of a section written with 'from', as if it were written in full.
+  rescope() {
+    const bars = Array.from(this.variant.values()).sort((a, b) => a.number - b.number);
+    let meter = null, key = null;
+    for (const bar of bars) {
+      meter = bar.setMeter || meter;
+      key = bar.setKey || key;
+      bar.meter = meter;
+      bar.key = key;
+      if (this.variantLost !== null && bar.number >= this.variantLost) bar.uncertain = true;
+    }
   }
 
   cmdPlay(words, line) {
@@ -1108,7 +1300,7 @@ class Parser {
   }
 
   cmdAt(code, line) {
-    const usage = "usage: at TICK TRACK PITCH d=TICKS [v=VEL] | at TICK TRACK ccN=V | at TICK TRACK bend=V | at TICK TRACK \"text\" | at TICK tempo=BPM | at TICK meter=N/D | at TICK key=K";
+    const usage = "usage: at TICK TRACK PITCH d=TICKS [v=VEL] | at TICK TRACK ccN=V | at TICK TRACK bend=V | at TICK TRACK program=N | at TICK TRACK \"text\" | at TICK tempo=BPM | at TICK meter=N/D | at TICK key=K";
     const m = /^at[ \t]+([0-9]+)[ \t]+([^]+)$/.exec(code);
     if (!m) throw new LomaError("E001", usage, line);
     const tick = toInt(m[1], line);
@@ -1148,7 +1340,7 @@ class Parser {
     const ctl = this.control(sc);
     if (ctl !== null) {
       const [kind, num, a, b] = ctl;
-      this.need("1.0", "'at' with " + kind, line);
+      this.need(kind === "program" ? "1.2" : "1.0", "'at' with " + kind, line);
       if (b !== null || !sc.eof()) throw new LomaError("E001", usage, line);
       this.song.ats.push({ kind: kind, tick: tick, line: line, track: track, num: num, value: a });
       return;
@@ -1184,6 +1376,10 @@ class Parser {
 
   closeSection() {
     this.closeBar();
+    if (this.variant !== null) this.rescope();
+    this.variant = null;
+    this.partial = null;
+    this.skipDepth = null;
     this.section = null;
     this.stack = [];
     this.repeats = [];
@@ -1207,7 +1403,8 @@ class Parser {
     if (options.meter !== null) this.curMeter = options.meter;
     if (options.key !== null) this.curKey = options.key;
     this.bar = { isBar: true, chords: chords, lenTicks: options.lenTicks, tempo: options.tempo, trackLines: [], line: line,
-      number: this.barCount, meter: this.curMeter, key: this.curKey, uncertain: this.meterLost };
+      number: this.barCount, meter: this.curMeter, key: this.curKey, uncertain: this.meterLost,
+      setMeter: options.meter, setKey: options.key };
     this.stack[this.stack.length - 1].push(this.bar);
     this.skipBar = false;
   }
@@ -1307,6 +1504,10 @@ class Parser {
       throw new LomaError("E001", "track line before any 'bar'", line);
     }
     const track = this.trackByName(m[1], line);
+    if (this.partial !== null && !this.partial.has(track.index)) {
+      this.partial.add(track.index);    // 'bar N' without chords: the first line of a track drops its old lines
+      this.bar.trackLines = this.bar.trackLines.filter((tl) => tl.track !== track);
+    }
     const voice = this.bar.trackLines.filter((tl) => tl.track === track).length;
     if (voice > 0 && this.version < VERSIONS.get("1.1")) {
       throw new LomaError("E001", "track " + m[1] + " already has a line in this bar (several voices on one track need 'loma 1.1')", line);
@@ -1334,6 +1535,30 @@ class Parser {
 
   sectionLine(code, words, line) {
     const first = words[0];
+    const isEnd = first === "end" && words.length === 1;
+    if (this.skipDepth !== null) {      // the body of a 'section ... from' whose first line is wrong
+      if (first === "repeat") this.skipDepth += 1;
+      else if (isEnd) {
+        if (this.skipDepth > 0) this.skipDepth -= 1;
+        else this.closeSection();
+      }
+      return;
+    }
+    if (this.variant !== null && (first === "bar" || first === "repeat" || isEnd)) {
+      if (first === "bar") {
+        this.variantBar(words, line);
+      } else if (first === "repeat") {
+        this.closeBar();
+        this.skipBar = true;
+        this.extraEnds += 1;
+        throw new LomaError("E001", "a section written with 'from' cannot contain 'repeat': it only replaces bars with 'bar N ...'", line);
+      } else if (this.extraEnds > 0) {
+        this.extraEnds -= 1;
+      } else {
+        this.closeSection();
+      }
+      return;
+    }
     if (first === "end" && words.length === 1) {
       this.closeBar();
       if (this.stack.length > 1) {
@@ -1558,6 +1783,10 @@ class BarExpander {
       this.budget.add(0, 1, it.line);
       return [[tick, "lyric", { text: it.text }]];
     }
+    if (it.kind === "program") {
+      this.budget.add(0, 1, it.line);
+      return [[tick, "program", { program: it.a }]];
+    }
     this.budget.add(0, it.b === null ? 1 : floorDiv(it.dur + RAMP_STEP - 1, RAMP_STEP) + 1, it.line);
     const pairs = it.b === null ? [[tick, it.a]] : ramp(it.a, it.b, tick, it.dur);
     if (it.kind === "cc") return pairs.map(([t, v]) => [t, "cc", { controller: it.num, value: v }]);
@@ -1600,7 +1829,7 @@ class BarExpander {
     for (const it of part.items) {
       this.budget.element(it.line);
       const p = origin + cursor;
-      if (it.kind === "cc" || it.kind === "bend" || it.kind === "lyric") {
+      if (it.kind === "cc" || it.kind === "bend" || it.kind === "lyric" || it.kind === "program") {
         const ctl = this.controls(it, start + p);
         out.push({ kind: "ctl", pos: start + p, line: it.line, ctx: tctx, playIdx: playIdx, controls: ctl });
         continue;
@@ -1622,7 +1851,16 @@ class BarExpander {
       }
       this.budget.add(pitches.length, 0, it.line);
       pitches = pitches.map((x) => transposed(x, transpose, drums, it.line, tctx));
-      const notes = this.notes(tl, p, barLen, tctx, pitches, it.attrs || {}, noteAttrs);
+      let itemAttrs = it.attrs || {};
+      if ("grace" in itemAttrs) {         // the grace note follows the transposition of its note
+        itemAttrs = Object.assign({}, itemAttrs);
+        itemAttrs.grace = [transposed(itemAttrs.grace[0], transpose, drums, it.line, tctx), itemAttrs.grace[1]];
+        this.budget.add(1, 0, it.line);
+      }
+      if (itemAttrs.trill && (pitches[0] + itemAttrs.trill < 0 || pitches[0] + itemAttrs.trill > 127)) {
+        throw new LomaError("E006", "the trill reaches pitch " + (pitches[0] + itemAttrs.trill) + ", outside the MIDI range 0-127", it.line, tctx);
+      }
+      const notes = this.notes(tl, p, barLen, tctx, pitches, itemAttrs, noteAttrs);
       out.push({ kind: "note", pos: start + p, line: it.line, ctx: tctx, playIdx: playIdx, dur: it.dur, notes: notes, tie: it.tie, explicit: isExplicit(it) });
       cursor += it.dur;
     }
@@ -1940,12 +2178,36 @@ function compileSong(song) {
             c++;
           }
         } else if (cont[i] === null) {
-          for (const [pitch, m] of it.notes) {
-            const sounding = "d" in m ? m.d : Math.max(1, floorDiv(total[i] * GATE_PCT.get(m.a), 100));
-            const start = Math.max(0, it.pos + m.o);
-            resolved.push({ track: track, pitch: pitch, vel: m.v, start: start, end: start + sounding, on: c, off: c + 1, line: it.line, ctx: it.ctx });
-            c += 2;
+          const step = it.notes[0][1].arp;
+          let notes = it.notes;
+          if (step) {                     // rolled chord: from the lowest note, or from the highest
+            notes = notes.slice().sort((x, y) => (step < 0 ? y[0] - x[0] : x[0] - y[0]));
           }
+          notes.forEach(([pitch, m], rank) => {
+            const sounding = "d" in m ? m.d : Math.max(1, floorDiv(total[i] * GATE_PCT.get(m.a), 100));
+            let start = Math.max(0, it.pos + m.o);
+            const end = start + sounding;
+            if (step) start = Math.min(start + rank * Math.abs(step), end - 1);
+            let sounds = [[pitch, start, end]];
+            if (m.trill !== undefined) {  // an odd number of notes, so that it ends on the written one
+              let n = floorDiv(sounding, ORNAMENT_TICKS);
+              n -= 1 - (n % 2);
+              if (n >= 3) {
+                budget.add(n - 1, 0, it.line);
+                sounds = [];
+                for (let j = 0; j < n; j++) {
+                  sounds.push([pitch + (j % 2 ? m.trill : 0), start + j * ORNAMENT_TICKS, j === n - 1 ? end : start + (j + 1) * ORNAMENT_TICKS]);
+                }
+              }
+            }
+            if (rank === 0 && m.grace !== undefined && start > 0) {
+              sounds.unshift([m.grace[0], Math.max(0, start - m.grace[1]), start]);
+            }
+            for (const [p, s, e] of sounds) {
+              resolved.push({ track: track, pitch: p, vel: m.v, start: s, end: e, on: c, off: c + 1, line: it.line, ctx: it.ctx });
+              c += 2;
+            }
+          });
         }
       });
     }
@@ -1962,7 +2224,8 @@ function compileSong(song) {
       continue;
     }
     budget.add(0, 1, at.line);
-    const data = at.kind === "cc" ? { controller: at.num, value: at.value } : at.kind === "bend" ? { value: at.value } : { text: at.text };
+    const data = at.kind === "cc" ? { controller: at.num, value: at.value } : at.kind === "program" ? { program: at.value }
+      : at.kind === "bend" ? { value: at.value } : { text: at.text };
     events.push({ tick: at.tick, kind: at.kind, track: at.track.index, ch: at.track.ch, pitch: 0, seq: c, data: data });
     counters[at.track.index] = c + 1;
   }
@@ -2012,6 +2275,7 @@ function eventObject(e, trackNames) {
   if (e.kind === "note_on") return { ch: e.ch, pitch: e.pitch, tick: e.tick, track: track, type: e.kind, vel: e.data.vel };
   if (e.kind === "note_off") return { ch: e.ch, pitch: e.pitch, tick: e.tick, track: track, type: e.kind };
   if (e.kind === "cc") return { ch: e.ch, controller: e.data.controller, tick: e.tick, track: track, type: e.kind, value: e.data.value };
+  if (e.kind === "program") return { ch: e.ch, program: e.data.program, tick: e.tick, track: track, type: e.kind };
   return { ch: e.ch, tick: e.tick, track: track, type: e.kind, value: e.data.value };
 }
 
@@ -2049,6 +2313,7 @@ function encode(e, status) {
   if (e.kind === "note_on") return [0x90 | status, e.pitch, e.data.vel];
   if (e.kind === "note_off") return [0x80 | status, e.pitch, 0x40];
   if (e.kind === "cc") return [0xB0 | status, e.data.controller, e.data.value];
+  if (e.kind === "program") return [0xC0 | status, e.data.program];
   if (e.kind === "bend") {
     const value = e.data.value + 8192;
     return [0xE0 | status, value & 0x7F, value >> 7];
@@ -2203,8 +2468,18 @@ function exactBpm(us) {
   return [guess, false];
 }
 
-function metaText(raw) {
-  return new TextDecoder("utf-8").decode(Uint8Array.from(raw)).replace(/"/g, "'").replace(/[\n\r]/g, " ");
+// Text of a meta event as LOMA can write it; 'altered' is set when that is not the text of the file.
+function metaText(raw, altered) {
+  const bytes = Uint8Array.from(raw);
+  const cleaned = new TextDecoder("utf-8").decode(bytes).replace(/"/g, "'").replace(/[\n\r]/g, " ");
+  let same = false;
+  try {
+    same = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) === cleaned;
+  } catch (e) {
+    same = false;
+  }
+  if (!same) altered.changed = true;
+  return cleaned;
 }
 
 // MIDI bytes -> { source, warnings }. Every event becomes an 'at' statement at its exact tick,
@@ -2224,7 +2499,8 @@ function decompile(data) {
     return t;
   };
 
-  let title = null, end = 0;
+  let title = null, end = 0, programChanges = false;
+  const altered = { changed: false };   // set when a text of the file cannot be written as it is
   const meters = new Map(), keys = new Map();     // tick -> last signature written at that tick
   const tempos = new Map(), channels = new Map(), names = new Map(), lyrics = new Map(), openNotes = new Map();
   const silent = [];
@@ -2238,8 +2514,8 @@ function decompile(data) {
         dropped.add("system exclusive messages");
       } else if (kind === "meta") {
         if (a === 0x03) {
-          if (ti === 0 && fmt === 1) title = metaText(b);
-          else names.set(ti, metaText(b));
+          if (ti === 0 && fmt === 1) title = metaText(b, altered);
+          else names.set(ti, metaText(b, altered));
         } else if (a === 0x58 && b.length >= 2) {
           meters.set(t, [b[0], Math.pow(2, b[1])]);
         } else if (a === 0x59 && b.length >= 2) {
@@ -2247,7 +2523,7 @@ function decompile(data) {
         } else if (a === 0x51 && b.length === 3) {
           tempos.set(t, be(b, 0, 3));
         } else if (a === 0x05) {
-          const text = metaText(b);
+          const text = metaText(b, altered);
           if (text !== "") {
             if (!lyrics.has(ti)) lyrics.set(ti, []);
             lyrics.get(ti).push([t, seq, text]);
@@ -2258,7 +2534,8 @@ function decompile(data) {
       } else {
         hasChannelEvent = true;
         const ch = (a & 0x0F) + 1, hi = a & 0xF0;
-        if (!channels.has(ch)) channels.set(ch, { ch: ch, track: ti, program: null, notes: [], others: [] });
+        const first = !channels.has(ch);
+        if (first) channels.set(ch, { ch: ch, track: ti, program: null, notes: [], others: [] });
         const info = channels.get(ch);
         const noteKey = ch * 128 + b[0];
         if (hi === 0x90 && b[1] > 0) {
@@ -2276,8 +2553,12 @@ function decompile(data) {
         } else if (hi === 0xE0) {
           info.others.push([t, ti, seq, "bend=" + ((b[1] * 128 + b[0]) - 8192)]);
         } else if (hi === 0xC0) {
-          if (info.program === null) info.program = b[0];
-          else if (info.program !== b[0]) dropped.add("program changes after the first one");
+          if (first && ch !== 10 && t === 0) {    // a melodic channel that starts with its program at tick 0
+            info.program = b[0];
+          } else {
+            info.others.push([t, ti, seq, "program=" + b[0]]);
+            programChanges = true;
+          }
         } else {
           dropped.add("aftertouch messages");
         }
@@ -2334,7 +2615,7 @@ function decompile(data) {
   const keyAts = byTick(keys).filter((t) => keyNameOf(keys.get(t)) !== null).map((t) => [t, keyNameOf(keys.get(t))]);
   if (meterAts.length < meters.size) dropped.add("unsupported time signatures");
   if (keyAts.length < keys.size) dropped.add("invalid key signature");
-  const out = [meterAts.length > 0 || keyAts.length > 0 ? "loma 1.1" : "loma 1.0"];
+  const out = [programChanges ? "loma 1.2" : meterAts.length > 0 || keyAts.length > 0 ? "loma 1.1" : "loma 1.0"];
   if (title !== null) out.push('title "' + title + '"');
   if (!tempos.has(0)) {
     warnings.push("no tempo at tick 0: 120 BPM assumed");
@@ -2369,13 +2650,20 @@ function decompile(data) {
     return name;
   };
   for (const [, wanted, ch] of decl) {
+    let name;
     if (ch === null || ch === 10) {
-      trackNames.set(10, unique(wanted, "drumkit"));
-      out.push("track " + trackNames.get(10) + " drums");
+      name = unique(wanted, "drumkit");
+      trackNames.set(10, name);
+      out.push("track " + name + " drums");
     } else {
-      trackNames.set(ch, unique(wanted, "ch" + ch));
-      out.push("track " + trackNames.get(ch) + " ch=" + ch + " program=" + (channels.get(ch).program || 0));
+      name = unique(wanted, "ch" + ch);
+      trackNames.set(ch, name);
+      out.push("track " + name + " ch=" + ch + " program=" + (channels.get(ch).program || 0));
+      if (channels.get(ch).program === null) {
+        warnings.push("channel " + ch + " does not start with a program change at tick 0: program 0 is written there");
+      }
     }
+    if (name !== wanted) warnings.push("track name " + (wanted ? "'" + wanted + "'" : "(none)") + " cannot be kept: '" + name + "' used");
   }
   out.push("", "section main");
   if (end > 0) out.push("  bar C len=/#" + end);
@@ -2413,6 +2701,7 @@ function decompile(data) {
     for (const line of lines) out.push(line[3]);
   }
   for (const what of Array.from(dropped).sort()) warnings.push("not representable in LOMA, dropped: " + what);
+  if (altered.changed) warnings.push("some text was changed: LOMA text cannot hold double quotes, line breaks or invalid UTF-8");
   return { source: out.join("\n") + "\n", warnings: warnings };
 }
 
@@ -2478,7 +2767,7 @@ if (typeof require === "function" && typeof module === "object" && require.main 
 
   return module.exports;
 })();
-const EXAMPLES = [{"name": "First example", "source": "loma 1.0\ntitle \"First example\"\ntempo 100\nmeter 4/4\nkey Cm\n\ntrack RH ch=1 program=0\ntrack LH ch=2 program=0\n\npattern arp8 base=3 dur=/8 : 1 3 5 3 1 3 5 3\n\nsection verse\n  bar Cm\n    RH{v=78}: Eb5/8 D5/8 C5/4 G4/4 r/4\n    LH{v=60}: use arp8\n  bar Ab\n    RH{v=70>88}: C5/4 Eb5/4{o=-6} Ab4/2{a=leg}\n    LH{v=60}: use arp8\nend\n\nplay verse x2\n"}, {"name": "Brano 1 - Lanterna", "source": "loma 0.1\ntitle \"Brano 1 - Lanterna\"\ntempo 88\nmeter 4/4\nkey Am\n\ntrack RH ch=1 program=0\ntrack LH ch=2 program=0\n\npattern arp8 base=2 dur=/8 : 1 5 8 5 3 5 8 5\npattern half base=2 dur=/8 : 1 5 8 5\n\nsection theme\n  bar Am\n    RH{v=76}: pedal+ E5/4 C5/8 D5/8 E5/4{v=84} A4/4\n    LH{v=58}: use arp8\n  bar F\n    RH{v=74}: C5/4 A4/8 C5/8 F5/2{a=leg}\n    LH{v=58}: use arp8\n  bar C\n    RH{v=78}: E5/4.{o=-6} D5/8{a=stac} C5/4 G4/4\n    LH{v=56}: use arp8\n  bar G\n    RH{v=72}: D5/2{a=leg} B4/4 r/4 pedal-\n    LH{v=54}: use arp8\nend\n\nsection answer\n  bar Am\n    RH{v=80}: pedal+ E5/4 G5/8 E5/8 C5/4{v=88} A4/4\n    LH{v=60}: use arp8\n  bar F\n    RH{v=82}: A5/4.{o=-8} G5/8 F5/4 C5/4\n    LH{v=60}: use arp8\n  bar G Em\n    RH{v=78}: D5/4 G5/4 E5/2{a=leg}\n    LH{v=56}: use half\n  bar Am\n    RH{v=66}: [A4 C5 E5]/1{a=leg} pedal-\n    LH{v=50}: [A2 E3]/1{a=leg}\nend\n\nplay theme\nplay answer\n"}, {"name": "Brano 2 - Mulino", "source": "loma 0.2\ntitle \"Brano 2 - Mulino\"\ntempo 104\nmeter 4/4\nkey D\n\ntrack Flauto ch=1 program=73\ntrack Piano ch=2 program=0\ntrack Basso ch=3 program=32\n\n# accompagnamento: mezza battuta per accordo (480 tick), due varianti alternate\npattern comp base=3 dur=/8 : (1 5) 8 (3 5) 8\npattern compB from comp : 4=10{v=62}\n# basso: un accordo = due quarti (960 tick)\npattern walk base=2 dur=/4 : 1 5\npattern walkUp from walk : 2=8\nswing lieve grid=/8 : 0 14\n\nsection a\n  bar D Bm\n    Flauto{v=76}: F#5/4 A5/8 F#5/8 D5/4. B4/8\n    Piano{v=52>60 swing=lieve}: use comp,compB\n    Basso{v=70}: use walk\n  bar G A\n    Flauto{v=74}: B4/4 D5/4 C#5/2{a=leg}\n    Piano{v=60>52 swing=lieve}: use comp,compB\n    Basso{v=70}: use walk | use walkUp\n  bar D Bm\n    Flauto{v=78}: F#5/4 A5/8 B5/8 A5/4.{o=-6} F#5/8\n    Piano{v=54>62 swing=lieve}: use comp,compB\n    Basso{v=72}: use walk\n  bar Em A7\n    Flauto{v=72}: G5/4 E5/4 E5/2{a=leg}\n    Piano{v=62>50 swing=lieve}: use comp,compB\n    Basso{v=68}: use walkUp | use walk\nend\n\nsection b\n  bar G D\n    Flauto{v=84}: B5/4 G5/4 A5/4 F#5/4\n    Piano{v=64 swing=lieve}: use compB,comp\n    Basso{v=78}: use walk\n  bar Em Bm\n    Flauto{v=82}: G5/8 F#5/8 E5/4 D5/2\n    Piano{v=62 swing=lieve}: use compB,comp\n    Basso{v=76}: use walk\n  bar G D\n    Flauto{v=86}: B5/4.{o=-8} A5/8 A5/4 F#5/4\n    Piano{v=66 swing=lieve}: use compB,comp\n    Basso{v=78}: use walk | use walkUp\n  bar A7\n    Flauto{v=70>92}: E5/2 C#5/4{a=stac} r/4\n    Piano{v=56>80}: use comp,compB\n    Basso{v=66>84}: A1/4 C#2/4 E2/4 G2/4\nend\n\nsection coda\n  bar D Bm\n    Flauto{v=78}: F#5/4 A5/8 F#5/8 D5/4. B4/8\n    Piano{v=56 swing=lieve}: use comp,compB\n    Basso{v=70}: use walk\n  bar G A7\n    Flauto{v=74}: B4/4 D5/4 E5/4 C#5/4\n    Piano{v=54 swing=lieve}: use comp,compB\n    Basso{v=68}: use walk\n  bar D G\n    Flauto{v=70}: D5/2 B4/2\n    Piano{v=50}: use comp\n    Basso{v=64}: use walk\n  bar D tempo=104>84\n    Flauto{v=64}: D5/1{a=leg}\n    Piano{v=46}: pedal+ [D3 A3{o=10} D4{o=20} F#4{o=30}]/1{a=leg} pedal-\n    Basso{v=58}: D2/1{a=leg}\nend\n\nplay a\nplay b\nplay a\nplay coda\n"}, {"name": "Brano 3 - Faro", "source": "loma 1.0\ntitle \"Brano 3 - Faro\"\ntempo 92\nmeter 4/4\nkey Am\n\ntrack Clar ch=1 program=71\ntrack Piano ch=2 program=4\ntrack Basso ch=3 program=35\ntrack Archi ch=4 program=48\ntrack Batt drums\n\nvoicing largo base=3 : 1 5 10\npattern comp base=3 dur=/8 : r (1 3 5) r (1 3 5) r (3 5 8) r (1 3 5){a=stac}\npattern passo base=2 dur=/4 : 0 r/8 0/8 5 8\nswing dietro grid=/8 : 0 10\n\nsection intro\n  bar Am9\n    Archi{v=40}: cc11=30>90/1 *largo/1{a=leg}\n    Piano{v=46 swing=dietro}: use comp\n    Batt{v=44}: hat/4 hat/4 hat/4 hat/4\n  bar Fmaj7\n    Archi{v=44}: cc11=90>60/1 *largo/1{a=leg}\n    Piano{v=48 swing=dietro}: use comp\n    Batt{v=46}: hat/4 hat/4 hat/4 hat/8 hat/8{v=34}\n  bar Dm7\n    Archi{v=46}: cc11=60>95/1 *largo/1{a=leg}\n    Piano{v=50 swing=dietro}: use comp\n    Basso{v=66}: use passo\n    Batt{v=50}: kick/4 hat/4 hat/4 hat/4\n  bar E7sus4\n    Clar{v=70}: r/2. E5/8{o=-6} G5/8\n    Archi{v=50}: cc11=95>70/1 *largo/1{a=leg}\n    Piano{v=54 swing=dietro}: use comp\n    Basso{v=70}: use passo\n    Batt{v=56}: kick/4 hat/4 snare/4 tom1/8 tom2/8\nend\n\nsection tema\n  bar Am tempo=92\n    Clar{v=82}: \"tema\" A5/4.{o=-8} G5/8 E5/4 C5/4\n    Piano{v=56 swing=dietro}: use comp\n    Basso{v=74}: use passo\n    Archi{v=42}: cc11=80 *largo/1{a=leg}\n    Batt{v=70}: kick/4 hat/8 hat/8{v=50} snare/4 hat/8 kick/8\n  bar F\n    Clar{v=78}: A4/4 C5/8 D5/8 C5/2{a=leg}\n    Piano{v=54 swing=dietro}: use comp\n    Basso{v=72}: use passo\n    Archi{v=42}: *largo/1{a=leg}\n    Batt{v=68}: kick/4 hat/8 hat/8{v=50} snare/4 hat/8 hat/8\n  bar C/E\n    Clar{v=80}: E5/4.{o=-6} D5/8{a=stac} C5/4 G4/4\n    Piano{v=56 swing=dietro}: use comp\n    Basso{v=74}: use passo\n    Archi{v=44}: *largo/1{a=leg}\n    Batt{v=70}: kick/4 hat/8 hat/8{v=50} snare/4 hat/8 kick/8\n  bar G\n    Clar{v=76}: B4/2 D5/4 r/8 E5/8{o=-10}\n    Piano{v=54 swing=dietro}: use comp\n    Basso{v=72}: use passo\n    Archi{v=44}: *largo/1{a=leg}\n    Batt{v=68}: kick/4 hat/8 hat/8{v=50} snare/4 tom1/8 tom2/8\n  bar Am\n    Clar{v=86}: A5/4.{o=-8} G5/8 E5/4 A5/4\n    Piano{v=58 swing=dietro}: use comp\n    Basso{v=76}: use passo\n    Archi{v=46}: *largo/1{a=leg}\n    Batt{v=72}: kick/4 hat/8 hat/8{v=50} snare/4 hat/8 kick/8\n  bar F\n    Clar{v=90}: C6/4 A5/8 F5/8 A5/2\n    Piano{v=60 swing=dietro}: use comp\n    Basso{v=78}: use passo\n    Archi{v=48}: *largo/1{a=leg}\n    Batt{v=74}: kick/4 hat/8 hat/8{v=50} snare/4 hat/8 hat/8\n  bar Dm7\n    Clar{v=84}: F5/8t E5/8t D5/8t F5/4 A5/2\n    Piano{v=58>50 swing=dietro}: use comp\n    Basso{v=74}: use passo\n    Archi{v=46}: *largo/1{a=leg}\n    Batt{v=70}: kick/4 hat/8 hat/8{v=50} snare/4 hat/8 kick/8\n  bar E7 tempo=92>76\n    Clar{v=78>60}: G#5/2{a=leg} E5/2{a=leg}\n    Piano{v=50>40}: use comp\n    Basso{v=70>56}: use passo\n    Archi{v=44}: cc11=80>50/1 *largo/1{a=leg}\n    Batt{v=66>40}: kick/4 hat/4 snare/4 crash/4\nend\n\nsection ponte\n  repeat 2\n    bar Fmaj7\n      Clar{v=62}: E5/2. C5/4\n      Piano{v=46}: pedal+ [F3 C4{o=12} E4{o=24} A4{o=36}]/1{a=leg} pedal-\n      Basso{v=60}: F1/2. C2/4\n      Archi{v=40}: cc11=50>85/1 *largo/1{a=leg}\n      Batt{v=40}: ride/4 ride/4 ride/4 ride/8 ride/8{v=30}\n    bar Em7\n      Clar{v=60}: D5/2. B4/4\n      Piano{v=44}: pedal+ [E3 B3{o=12} D4{o=24} G4{o=36}]/1{a=leg} pedal-\n      Basso{v=58}: E1/2. B1/4\n      Archi{v=40}: cc11=85>55/1 *largo/1{a=leg}\n      Batt{v=40}: ride/4 ride/4 ride/4 ride/8 ride/8{v=30}\n    bar Dm7\n      Clar{v=64}: C5/2 A4/4 C5/4\n      Piano{v=46}: pedal+ [D3 A3{o=12} C4{o=24} F4{o=36}]/1{a=leg} pedal-\n      Basso{v=60}: D1/2. A1/4\n      Archi{v=42}: cc11=55>90/1 *largo/1{a=leg}\n      Batt{v=42}: ride/4 ride/4 ride/4 ride/8 ride/8{v=30}\n    bar Cmaj7^1\n      Clar{v=58}: B4/1{a=leg}\n      Piano{v=44}: pedal+ [E3 G3{o=12} B3{o=24} C4{o=36}]/1{a=leg} pedal-\n      Basso{v=56}: E1/1{a=leg}\n      Archi{v=42}: cc11=90>50/1 *largo/1{a=leg}\n      Batt{v=40}: ride/4 ride/4 ride/4 snare/8{v=34} snare/8{v=44}\n  end\nend\n\nsection finale\n  bar Am\n    Clar{v=72}: A5/2 E5/2\n    Piano{v=50}: use comp\n    Basso{v=64}: use passo\n    Archi{v=44}: *largo/1{a=leg}\n    Batt{v=54}: kick/4 hat/4 snare/4 hat/4\n  bar F\n    Clar{v=68}: F5/2 C5/2\n    Piano{v=46}: use comp\n    Basso{v=60}: use passo\n    Archi{v=42}: *largo/1{a=leg}\n    Batt{v=48}: kick/4 hat/4 snare/4 hat/4\n  bar E7 tempo=76>66\n    Clar{v=66}: E5/4 G#5/4 B5/2{a=leg}\n    Piano{v=44}: pedal+ [E3 B3{o=10} D4{o=20} G#4{o=30}]/1{a=leg} pedal-\n    Basso{v=56}: E1/1{a=leg}\n    Archi{v=40}: cc11=70>95/1 *largo/1{a=leg}\n    Batt{v=42}: hat/4 hat/4 hat/4 hat/4\n  bar Am tempo=66>50\n    Clar{v=60}: bend=0 A5/1{a=leg}\n    Piano{v=40}: pedal+ [A2 E3{o=14} A3{o=28} C4{o=42} E4{o=56}]/1{a=leg} pedal-\n    Basso{v=52}: A1/1{a=leg}\n    Archi{v=38}: cc11=95>20/1 *largo/1{a=leg}\n    Batt{v=46}: crash/1\nend\n\nplay intro\nplay tema\nplay ponte\nplay tema\nplay finale\n"}, {"name": "Carillon (LOMA 1.1)", "source": "loma 1.1\ntitle \"Carillon\"\ntempo 84\nmeter 4/4\nkey C\n\ntrack Pno ch=1 program=0\ntrack Cel ch=2 program=8\n\npattern wal base=3 dur=/4 : 1 (3 5) (3 5)\n\nsection intro                      # 4/4: melody and bass are two voices of the piano\n  bar C tempo=84\n    Pno{v=78}: E5/4 G5/4 C6/2{a=leg}\n    Pno{v=52}: C3/2 G3/2\n  bar Am\n    Pno{v=78}: C6/4 B5/4 A5/2{a=leg}\n    Pno{v=52}: A2/2 E3/2\n  bar F G\n    Pno{v=74>88}: A5/4 F5/4 | G5/4 B5/4\n    Pno{v=52}: F2/2 | G2/2\n  bar C tempo=84>72\n    Pno{v=70}: C6/1{a=leg}\n    Pno{v=50}: C3/2 G2/2\nend\n\nsection waltz                      # 3/4 and A minor, from the first bar to the end of the section\n  bar Am meter=3/4 key=Am tempo=132\n    Pno{v=80}: E5/2 A5/4\n    Pno{v=50}: use wal\n    Cel{v=60}: r/2 E6/4\n  bar Dm\n    Pno{v=80}: F5/2 D5/4\n    Pno{v=50}: use wal\n    Cel{v=60}: r/2 F6/4\n  bar E7\n    Pno{v=84}: E5/4 G#5/4 B5/4\n    Pno{v=50}: use wal\n    Cel{v=60}: r/2 D6/4\n  bar Am\n    Pno{v=76}: A5/2.{a=leg}\n    Pno{v=50}: use wal\n    Cel{v=56}: E6/4 C6/4 A5/4\nend\n\nplay intro\nplay waltz x2\nplay intro                         # back to 4/4 and C: every section starts from the header\n"}, {"name": "Showcase", "source": "loma 1.0\ntitle \"Showcase\"\ntempo 96\nmeter 4/4\nkey Dm\n\n# One short file that uses every construct of the language.\n\ntrack Lead ch=1 program=73\ntrack Keys ch=2 program=4\ntrack Bass ch=3 program=33\ntrack Kit drums\n\npattern comp base=3 dur=/8 : (1 3 5) r (1 3 5)/4\npattern compB from comp : 1=(3 5 8){v=72} 3=(1 3 5)/4{a=stac}\npattern walk base=2 dur=/8 : 0 5 8 5-\nswing shuffle grid=/8 : 0 36\nvoicing open base=3 : 1 5 10\n\nsection pickup\n  bar A7 len=/4\n    Lead{v=70}: A4/8x3/2 C#5/8x3/2 E5/8x3/2\nend\n\nsection intro\n  bar Dm9 tempo=96\n    Keys{v=50>70 swing=shuffle}: use comp\n    Bass{v=70}: use walk\n    Kit{v=60}: kick/4 hat/8 hat/8 snare/4 hat/8 hat/8\n  bar G13/B Dm7^1\n    Keys{v=70>58}: *open/2 | use compB\n    Bass: use walk\n    Kit: kick/4 [snare hat]/4 kick/8 kick/8 snare/4{v=100}\nend\n\nsection theme\n  repeat 2\n    bar Dm\n      Lead{v=84}:\n        \"la\" D5/8.{o=-6} E5/16{a=stac}\n        \"li\" F5/16q G5/16q A5/16q G5/16q F5/16q\n        bend=0>600/4 A5/4~{a=leg} A5/4 bend=0\n      Keys{v=56}: use comp,compB\n      Bass: D2/2~ D2/4 m45/4\n      Kit: kick/4 hat/4 snare/4 hat/8t hat/8t hat/8t\n    bar Bb C\n      Lead{v=80}: D5/2 | E5/4 cc1=0>90/4 G5/4\n      Keys{v=54}: [Bb3 D4{v=70} F4]/2 | [C4 E4 G4]/2{a=leg}\n      Bass: Bb1/2 | C2/4. C2/8{d=60}\n      Kit: kick/4 hat/4 | snare/4 ohat/4\n  end\n  bar A7 tempo=96>70\n    Lead{v=76}: pedal+ [C#5 E5 A5]/1{a=leg} pedal-\n    Keys{v=50}: *open/1{a=leg}\n    Bass: A1/1{a=leg}\n    Kit: crash/1\nend\n\nplay pickup\nplay intro x2\nplay theme\nplay theme transpose=+2\n\nat 0 Keys cc7=100\nat 480 Lead \"intro\"\nat 9600 tempo=88\nat 9600 Bass G1 d=240 v=60\n"}];
+const EXAMPLES = [{"name": "First example", "source": "loma 1.0\ntitle \"First example\"\ntempo 100\nmeter 4/4\nkey Cm\n\ntrack RH ch=1 program=0\ntrack LH ch=2 program=0\n\npattern arp8 base=3 dur=/8 : 1 3 5 3 1 3 5 3\n\nsection verse\n  bar Cm\n    RH{v=78}: Eb5/8 D5/8 C5/4 G4/4 r/4\n    LH{v=60}: use arp8\n  bar Ab\n    RH{v=70>88}: C5/4 Eb5/4{o=-6} Ab4/2{a=leg}\n    LH{v=60}: use arp8\nend\n\nplay verse x2\n"}, {"name": "Brano 1 - Lanterna", "source": "loma 0.1\ntitle \"Brano 1 - Lanterna\"\ntempo 88\nmeter 4/4\nkey Am\n\ntrack RH ch=1 program=0\ntrack LH ch=2 program=0\n\npattern arp8 base=2 dur=/8 : 1 5 8 5 3 5 8 5\npattern half base=2 dur=/8 : 1 5 8 5\n\nsection theme\n  bar Am\n    RH{v=76}: pedal+ E5/4 C5/8 D5/8 E5/4{v=84} A4/4\n    LH{v=58}: use arp8\n  bar F\n    RH{v=74}: C5/4 A4/8 C5/8 F5/2{a=leg}\n    LH{v=58}: use arp8\n  bar C\n    RH{v=78}: E5/4.{o=-6} D5/8{a=stac} C5/4 G4/4\n    LH{v=56}: use arp8\n  bar G\n    RH{v=72}: D5/2{a=leg} B4/4 r/4 pedal-\n    LH{v=54}: use arp8\nend\n\nsection answer\n  bar Am\n    RH{v=80}: pedal+ E5/4 G5/8 E5/8 C5/4{v=88} A4/4\n    LH{v=60}: use arp8\n  bar F\n    RH{v=82}: A5/4.{o=-8} G5/8 F5/4 C5/4\n    LH{v=60}: use arp8\n  bar G Em\n    RH{v=78}: D5/4 G5/4 E5/2{a=leg}\n    LH{v=56}: use half\n  bar Am\n    RH{v=66}: [A4 C5 E5]/1{a=leg} pedal-\n    LH{v=50}: [A2 E3]/1{a=leg}\nend\n\nplay theme\nplay answer\n"}, {"name": "Brano 2 - Mulino", "source": "loma 0.2\ntitle \"Brano 2 - Mulino\"\ntempo 104\nmeter 4/4\nkey D\n\ntrack Flauto ch=1 program=73\ntrack Piano ch=2 program=0\ntrack Basso ch=3 program=32\n\n# accompagnamento: mezza battuta per accordo (480 tick), due varianti alternate\npattern comp base=3 dur=/8 : (1 5) 8 (3 5) 8\npattern compB from comp : 4=10{v=62}\n# basso: un accordo = due quarti (960 tick)\npattern walk base=2 dur=/4 : 1 5\npattern walkUp from walk : 2=8\nswing lieve grid=/8 : 0 14\n\nsection a\n  bar D Bm\n    Flauto{v=76}: F#5/4 A5/8 F#5/8 D5/4. B4/8\n    Piano{v=52>60 swing=lieve}: use comp,compB\n    Basso{v=70}: use walk\n  bar G A\n    Flauto{v=74}: B4/4 D5/4 C#5/2{a=leg}\n    Piano{v=60>52 swing=lieve}: use comp,compB\n    Basso{v=70}: use walk | use walkUp\n  bar D Bm\n    Flauto{v=78}: F#5/4 A5/8 B5/8 A5/4.{o=-6} F#5/8\n    Piano{v=54>62 swing=lieve}: use comp,compB\n    Basso{v=72}: use walk\n  bar Em A7\n    Flauto{v=72}: G5/4 E5/4 E5/2{a=leg}\n    Piano{v=62>50 swing=lieve}: use comp,compB\n    Basso{v=68}: use walkUp | use walk\nend\n\nsection b\n  bar G D\n    Flauto{v=84}: B5/4 G5/4 A5/4 F#5/4\n    Piano{v=64 swing=lieve}: use compB,comp\n    Basso{v=78}: use walk\n  bar Em Bm\n    Flauto{v=82}: G5/8 F#5/8 E5/4 D5/2\n    Piano{v=62 swing=lieve}: use compB,comp\n    Basso{v=76}: use walk\n  bar G D\n    Flauto{v=86}: B5/4.{o=-8} A5/8 A5/4 F#5/4\n    Piano{v=66 swing=lieve}: use compB,comp\n    Basso{v=78}: use walk | use walkUp\n  bar A7\n    Flauto{v=70>92}: E5/2 C#5/4{a=stac} r/4\n    Piano{v=56>80}: use comp,compB\n    Basso{v=66>84}: A1/4 C#2/4 E2/4 G2/4\nend\n\nsection coda\n  bar D Bm\n    Flauto{v=78}: F#5/4 A5/8 F#5/8 D5/4. B4/8\n    Piano{v=56 swing=lieve}: use comp,compB\n    Basso{v=70}: use walk\n  bar G A7\n    Flauto{v=74}: B4/4 D5/4 E5/4 C#5/4\n    Piano{v=54 swing=lieve}: use comp,compB\n    Basso{v=68}: use walk\n  bar D G\n    Flauto{v=70}: D5/2 B4/2\n    Piano{v=50}: use comp\n    Basso{v=64}: use walk\n  bar D tempo=104>84\n    Flauto{v=64}: D5/1{a=leg}\n    Piano{v=46}: pedal+ [D3 A3{o=10} D4{o=20} F#4{o=30}]/1{a=leg} pedal-\n    Basso{v=58}: D2/1{a=leg}\nend\n\nplay a\nplay b\nplay a\nplay coda\n"}, {"name": "Brano 3 - Faro", "source": "loma 1.0\ntitle \"Brano 3 - Faro\"\ntempo 92\nmeter 4/4\nkey Am\n\ntrack Clar ch=1 program=71\ntrack Piano ch=2 program=4\ntrack Basso ch=3 program=35\ntrack Archi ch=4 program=48\ntrack Batt drums\n\nvoicing largo base=3 : 1 5 10\npattern comp base=3 dur=/8 : r (1 3 5) r (1 3 5) r (3 5 8) r (1 3 5){a=stac}\npattern passo base=2 dur=/4 : 0 r/8 0/8 5 8\nswing dietro grid=/8 : 0 10\n\nsection intro\n  bar Am9\n    Archi{v=40}: cc11=30>90/1 *largo/1{a=leg}\n    Piano{v=46 swing=dietro}: use comp\n    Batt{v=44}: hat/4 hat/4 hat/4 hat/4\n  bar Fmaj7\n    Archi{v=44}: cc11=90>60/1 *largo/1{a=leg}\n    Piano{v=48 swing=dietro}: use comp\n    Batt{v=46}: hat/4 hat/4 hat/4 hat/8 hat/8{v=34}\n  bar Dm7\n    Archi{v=46}: cc11=60>95/1 *largo/1{a=leg}\n    Piano{v=50 swing=dietro}: use comp\n    Basso{v=66}: use passo\n    Batt{v=50}: kick/4 hat/4 hat/4 hat/4\n  bar E7sus4\n    Clar{v=70}: r/2. E5/8{o=-6} G5/8\n    Archi{v=50}: cc11=95>70/1 *largo/1{a=leg}\n    Piano{v=54 swing=dietro}: use comp\n    Basso{v=70}: use passo\n    Batt{v=56}: kick/4 hat/4 snare/4 tom1/8 tom2/8\nend\n\nsection tema\n  bar Am tempo=92\n    Clar{v=82}: \"tema\" A5/4.{o=-8} G5/8 E5/4 C5/4\n    Piano{v=56 swing=dietro}: use comp\n    Basso{v=74}: use passo\n    Archi{v=42}: cc11=80 *largo/1{a=leg}\n    Batt{v=70}: kick/4 hat/8 hat/8{v=50} snare/4 hat/8 kick/8\n  bar F\n    Clar{v=78}: A4/4 C5/8 D5/8 C5/2{a=leg}\n    Piano{v=54 swing=dietro}: use comp\n    Basso{v=72}: use passo\n    Archi{v=42}: *largo/1{a=leg}\n    Batt{v=68}: kick/4 hat/8 hat/8{v=50} snare/4 hat/8 hat/8\n  bar C/E\n    Clar{v=80}: E5/4.{o=-6} D5/8{a=stac} C5/4 G4/4\n    Piano{v=56 swing=dietro}: use comp\n    Basso{v=74}: use passo\n    Archi{v=44}: *largo/1{a=leg}\n    Batt{v=70}: kick/4 hat/8 hat/8{v=50} snare/4 hat/8 kick/8\n  bar G\n    Clar{v=76}: B4/2 D5/4 r/8 E5/8{o=-10}\n    Piano{v=54 swing=dietro}: use comp\n    Basso{v=72}: use passo\n    Archi{v=44}: *largo/1{a=leg}\n    Batt{v=68}: kick/4 hat/8 hat/8{v=50} snare/4 tom1/8 tom2/8\n  bar Am\n    Clar{v=86}: A5/4.{o=-8} G5/8 E5/4 A5/4\n    Piano{v=58 swing=dietro}: use comp\n    Basso{v=76}: use passo\n    Archi{v=46}: *largo/1{a=leg}\n    Batt{v=72}: kick/4 hat/8 hat/8{v=50} snare/4 hat/8 kick/8\n  bar F\n    Clar{v=90}: C6/4 A5/8 F5/8 A5/2\n    Piano{v=60 swing=dietro}: use comp\n    Basso{v=78}: use passo\n    Archi{v=48}: *largo/1{a=leg}\n    Batt{v=74}: kick/4 hat/8 hat/8{v=50} snare/4 hat/8 hat/8\n  bar Dm7\n    Clar{v=84}: F5/8t E5/8t D5/8t F5/4 A5/2\n    Piano{v=58>50 swing=dietro}: use comp\n    Basso{v=74}: use passo\n    Archi{v=46}: *largo/1{a=leg}\n    Batt{v=70}: kick/4 hat/8 hat/8{v=50} snare/4 hat/8 kick/8\n  bar E7 tempo=92>76\n    Clar{v=78>60}: G#5/2{a=leg} E5/2{a=leg}\n    Piano{v=50>40}: use comp\n    Basso{v=70>56}: use passo\n    Archi{v=44}: cc11=80>50/1 *largo/1{a=leg}\n    Batt{v=66>40}: kick/4 hat/4 snare/4 crash/4\nend\n\nsection ponte\n  repeat 2\n    bar Fmaj7\n      Clar{v=62}: E5/2. C5/4\n      Piano{v=46}: pedal+ [F3 C4{o=12} E4{o=24} A4{o=36}]/1{a=leg} pedal-\n      Basso{v=60}: F1/2. C2/4\n      Archi{v=40}: cc11=50>85/1 *largo/1{a=leg}\n      Batt{v=40}: ride/4 ride/4 ride/4 ride/8 ride/8{v=30}\n    bar Em7\n      Clar{v=60}: D5/2. B4/4\n      Piano{v=44}: pedal+ [E3 B3{o=12} D4{o=24} G4{o=36}]/1{a=leg} pedal-\n      Basso{v=58}: E1/2. B1/4\n      Archi{v=40}: cc11=85>55/1 *largo/1{a=leg}\n      Batt{v=40}: ride/4 ride/4 ride/4 ride/8 ride/8{v=30}\n    bar Dm7\n      Clar{v=64}: C5/2 A4/4 C5/4\n      Piano{v=46}: pedal+ [D3 A3{o=12} C4{o=24} F4{o=36}]/1{a=leg} pedal-\n      Basso{v=60}: D1/2. A1/4\n      Archi{v=42}: cc11=55>90/1 *largo/1{a=leg}\n      Batt{v=42}: ride/4 ride/4 ride/4 ride/8 ride/8{v=30}\n    bar Cmaj7^1\n      Clar{v=58}: B4/1{a=leg}\n      Piano{v=44}: pedal+ [E3 G3{o=12} B3{o=24} C4{o=36}]/1{a=leg} pedal-\n      Basso{v=56}: E1/1{a=leg}\n      Archi{v=42}: cc11=90>50/1 *largo/1{a=leg}\n      Batt{v=40}: ride/4 ride/4 ride/4 snare/8{v=34} snare/8{v=44}\n  end\nend\n\nsection finale\n  bar Am\n    Clar{v=72}: A5/2 E5/2\n    Piano{v=50}: use comp\n    Basso{v=64}: use passo\n    Archi{v=44}: *largo/1{a=leg}\n    Batt{v=54}: kick/4 hat/4 snare/4 hat/4\n  bar F\n    Clar{v=68}: F5/2 C5/2\n    Piano{v=46}: use comp\n    Basso{v=60}: use passo\n    Archi{v=42}: *largo/1{a=leg}\n    Batt{v=48}: kick/4 hat/4 snare/4 hat/4\n  bar E7 tempo=76>66\n    Clar{v=66}: E5/4 G#5/4 B5/2{a=leg}\n    Piano{v=44}: pedal+ [E3 B3{o=10} D4{o=20} G#4{o=30}]/1{a=leg} pedal-\n    Basso{v=56}: E1/1{a=leg}\n    Archi{v=40}: cc11=70>95/1 *largo/1{a=leg}\n    Batt{v=42}: hat/4 hat/4 hat/4 hat/4\n  bar Am tempo=66>50\n    Clar{v=60}: bend=0 A5/1{a=leg}\n    Piano{v=40}: pedal+ [A2 E3{o=14} A3{o=28} C4{o=42} E4{o=56}]/1{a=leg} pedal-\n    Basso{v=52}: A1/1{a=leg}\n    Archi{v=38}: cc11=95>20/1 *largo/1{a=leg}\n    Batt{v=46}: crash/1\nend\n\nplay intro\nplay tema\nplay ponte\nplay tema\nplay finale\n"}, {"name": "Carillon (LOMA 1.1)", "source": "loma 1.1\ntitle \"Carillon\"\ntempo 84\nmeter 4/4\nkey C\n\ntrack Pno ch=1 program=0\ntrack Cel ch=2 program=8\n\npattern wal base=3 dur=/4 : 1 (3 5) (3 5)\n\nsection intro                      # 4/4: melody and bass are two voices of the piano\n  bar C tempo=84\n    Pno{v=78}: E5/4 G5/4 C6/2{a=leg}\n    Pno{v=52}: C3/2 G3/2\n  bar Am\n    Pno{v=78}: C6/4 B5/4 A5/2{a=leg}\n    Pno{v=52}: A2/2 E3/2\n  bar F G\n    Pno{v=74>88}: A5/4 F5/4 | G5/4 B5/4\n    Pno{v=52}: F2/2 | G2/2\n  bar C tempo=84>72\n    Pno{v=70}: C6/1{a=leg}\n    Pno{v=50}: C3/2 G2/2\nend\n\nsection waltz                      # 3/4 and A minor, from the first bar to the end of the section\n  bar Am meter=3/4 key=Am tempo=132\n    Pno{v=80}: E5/2 A5/4\n    Pno{v=50}: use wal\n    Cel{v=60}: r/2 E6/4\n  bar Dm\n    Pno{v=80}: F5/2 D5/4\n    Pno{v=50}: use wal\n    Cel{v=60}: r/2 F6/4\n  bar E7\n    Pno{v=84}: E5/4 G#5/4 B5/4\n    Pno{v=50}: use wal\n    Cel{v=60}: r/2 D6/4\n  bar Am\n    Pno{v=76}: A5/2.{a=leg}\n    Pno{v=50}: use wal\n    Cel{v=56}: E6/4 C6/4 A5/4\nend\n\nplay intro\nplay waltz x2\nplay intro                         # back to 4/4 and C: every section starts from the header\n"}, {"name": "Serenata (LOMA 1.2)", "source": "loma 1.2\ntitle \"Serenata\"\ntempo 76\nmeter 3/4\nkey G\n\ntrack Gtr ch=1 program=24          # nylon guitar; it becomes a harp in the last section\ntrack Vln ch=2 program=40\ntrack Perc drums\n\npattern pick base=3 dur=/8 : 1 5 8 5 10 5\n\nsection verse\n  bar G\n    Vln{v=74}: B4/4{grace=A4} D5/2\n    Gtr{v=56}: use pick\n    Perc{v=40}: maracas/4 r/2\n  bar Em\n    Vln{v=74}: G4/4 B4/2{a=leg}\n    Gtr{v=56}: use pick\n    Perc{v=40}: maracas/4 r/2\n  bar C D\n    Vln{v=70>86}: E5/4. | F#5/4.{trill=1}\n    Gtr{v=56}: [C3 G3 E4]/4.{arp} | [D3 A3 F#4]/4.{arp}\n    Perc{v=40}: maracas/4. | tamb/4.\n  bar G\n    Vln{v=78}: G5/2.{a=leg}\n    Gtr{v=56}: use pick\n    Perc{v=44}: triangle/2.\nend\n\nsection verse2 from verse          # the same accompaniment, the violin answers an octave lower\n  bar 1\n    Vln{v=66}: D4/4 G4/2{grace=F#4}\n  bar 3\n    Vln{v=66>80}: C5/4. | A4/4.{trill}\n  bar 4 G tempo=76>60                # the whole bar is new: a slower ending\n    Vln{v=70}: G4/2.{a=leg}\n    Gtr{v=60}: [G2 D3 G3 B3 D4]/2.{arp=45 a=leg}\n    Perc{v=40}: triangle/2.{trill}\nend\n\nsection coda from verse2\n  bar 4 G tempo=60\n    Vln{v=60}: [G4 B4]/2.{a=leg}\n    Gtr{v=64}: program=46 [G2 D3 G3 B3 D4 G4]/2.{arp=60 a=leg grace=F#2}\nend\n\nplay verse\nplay verse2\nplay verse\nplay coda\n"}, {"name": "Showcase", "source": "loma 1.0\ntitle \"Showcase\"\ntempo 96\nmeter 4/4\nkey Dm\n\n# One short file that uses every construct of the language.\n\ntrack Lead ch=1 program=73\ntrack Keys ch=2 program=4\ntrack Bass ch=3 program=33\ntrack Kit drums\n\npattern comp base=3 dur=/8 : (1 3 5) r (1 3 5)/4\npattern compB from comp : 1=(3 5 8){v=72} 3=(1 3 5)/4{a=stac}\npattern walk base=2 dur=/8 : 0 5 8 5-\nswing shuffle grid=/8 : 0 36\nvoicing open base=3 : 1 5 10\n\nsection pickup\n  bar A7 len=/4\n    Lead{v=70}: A4/8x3/2 C#5/8x3/2 E5/8x3/2\nend\n\nsection intro\n  bar Dm9 tempo=96\n    Keys{v=50>70 swing=shuffle}: use comp\n    Bass{v=70}: use walk\n    Kit{v=60}: kick/4 hat/8 hat/8 snare/4 hat/8 hat/8\n  bar G13/B Dm7^1\n    Keys{v=70>58}: *open/2 | use compB\n    Bass: use walk\n    Kit: kick/4 [snare hat]/4 kick/8 kick/8 snare/4{v=100}\nend\n\nsection theme\n  repeat 2\n    bar Dm\n      Lead{v=84}:\n        \"la\" D5/8.{o=-6} E5/16{a=stac}\n        \"li\" F5/16q G5/16q A5/16q G5/16q F5/16q\n        bend=0>600/4 A5/4~{a=leg} A5/4 bend=0\n      Keys{v=56}: use comp,compB\n      Bass: D2/2~ D2/4 m45/4\n      Kit: kick/4 hat/4 snare/4 hat/8t hat/8t hat/8t\n    bar Bb C\n      Lead{v=80}: D5/2 | E5/4 cc1=0>90/4 G5/4\n      Keys{v=54}: [Bb3 D4{v=70} F4]/2 | [C4 E4 G4]/2{a=leg}\n      Bass: Bb1/2 | C2/4. C2/8{d=60}\n      Kit: kick/4 hat/4 | snare/4 ohat/4\n  end\n  bar A7 tempo=96>70\n    Lead{v=76}: pedal+ [C#5 E5 A5]/1{a=leg} pedal-\n    Keys{v=50}: *open/1{a=leg}\n    Bass: A1/1{a=leg}\n    Kit: crash/1\nend\n\nplay pickup\nplay intro x2\nplay theme\nplay theme transpose=+2\n\nat 0 Keys cc7=100\nat 480 Lead \"intro\"\nat 9600 tempo=88\nat 9600 Bass G1 d=240 v=60\n"}];
 </script>
 <script>
 "use strict";
@@ -2491,10 +2780,28 @@ const T = {
     spec: "Specification", aiPrompt: "Prompt for AIs", share: "Copy link", copyErrors: "Copy the errors for the AI",
     themeDark: "Dark theme", themeLight: "Light theme", tooLong: "This piece is too long for a link: download the .loma file instead.",
     badLink: "The link does not contain a readable piece.",
+    staleErrors: "This is the last piece that compiled: the source now has errors, and what you see and hear is not the source.",
+    staleEdited: "This is the last piece that compiled: the source has changed since then.",
+    linkTooBig: "The piece in this link is larger than 1 MB: too large to open from a link.",
+    fileTooBig: "This file is larger than 5 MB: too large for this page. Use the command line compiler.",
+    rollTooBig: "Too many notes to draw; playback and downloads still work.",
     play: "Play", stop: "Stop", rewind: "To start", volume: "Volume",
     synthNote: "The sound comes from a small synthesizer built into this page, not from real instruments. Click the roll to move the playhead.",
+    sampledNote: "Recorded instruments are loaded from gleitz.github.io when you press Play (FluidR3_GM sound font, CC BY 3.0); drums, and any instrument that cannot be loaded, come from a small synthesizer in this page. Click the roll to move the playhead.",
+    sampled: "Recorded instruments", loading: "Loading the instruments...", someSynth: "Some instruments could not be loaded: the synthesizer plays in their place.",
+    saveWav: "Download WAV", rendering: "Rendering...", wavTooLong: "This piece is longer than 15 minutes: too long for a WAV file made in the page.",
+    wavFailed: "The audio file could not be made in this browser.", savedWavZip: "Saved as a .zip that contains the .wav file.",
     saveMidi: "Download MIDI", saveLoma: "Download LOMA",
     convertNote: "MIDI to LOMA: open a .mid file and it is rewritten as LOMA source, event by event. LOMA to MIDI: download the compiled file.",
+    dawTitle: "Choose your own sounds: open the piece in FL Studio or another DAW",
+    dawIntro: "The MIDI file holds the notes, not the sounds. A music program opens it with one channel for each LOMA track, and there you choose the instrument of each one. In FL Studio:",
+    daw: ["Press Download MIDI on this page.",
+      "In FL Studio choose File > Import > MIDI file and pick the .mid file, or drag it onto the FL Studio desktop. (Dropped on the Piano roll it goes into a single channel.)",
+      "In the Import MIDI data window turn on Start new project and Create one channel per track.",
+      "Channel type: FLEX gives every track a General MIDI sound that is ready to play; MIDI Out leaves the channels empty, to link to your own plugins.",
+      "Turn on Import time signatures if the piece changes meter. Leave Realign events off, so that the notes stay where LOMA put them.",
+      "Press Accept. Each channel carries the notes of one track: replace its instrument with the sound you want."],
+    dawNote: "Check that the tempo of the project is the one of the piece, and set it by hand if it is not. Pedal and other controllers may need to be imported separately, from the Event Editor of FL Studio. Every other DAW (Ableton Live, Logic, GarageBand, Reaper, Cubase, MuseScore) opens the same file: usually by dragging it into an empty project.",
     cheatTitle: "Syntax in one minute", valid: "Valid", errors: (n) => n + (n === 1 ? " error" : " errors"),
     line: "line", tracks: "Tracks", bars: "Bars", notes: "Notes", length: "Length", size: "MIDI size", hash: "SHA-256",
     bytes: "bytes", empty: "Nothing to play yet.", loadedMidi: (n) => "MIDI file converted to LOMA." + (n ? " Warnings: " : ""),
@@ -2507,6 +2814,9 @@ const T = {
       ["bar Cm Ab  tempo=96>70", "chords of the bar, optional tempo change"],
       ["bar F meter=3/4 key=F", "meter and key from this bar to the end of the section (loma 1.1)"],
       ["Pno: E5/1 ⏎ Pno: C3/1", "two lines of one track in a bar are two voices (loma 1.1)"],
+      ["C5/4{grace=B4}  D5/2{trill}  [C4 E4 G4]/2{arp}", "ornaments: grace note, trill (a roll on drums), rolled chord (loma 1.2)"],
+      ["section b from a ⏎ bar 2 F G", "a copy of a section where only the numbered bars change (loma 1.2)"],
+      ["program=48", "the track changes instrument from this point on (loma 1.2)"],
       ["pattern arp base=3 dur=/8 : 1 3 5 3", "chord tones: 1 3 5 7, 8 10 12 an octave up"],
       ["LH: use arp", "fill the bar with a pattern"], ["RH: C5/2 | D5/2", "one part per chord"],
       ["pedal+  cc7=100  bend=0>600/4", "controls and ramps"], ["play verse x2 transpose=+2", "arrangement"]],
@@ -2518,10 +2828,28 @@ const T = {
     spec: "Specifica", aiPrompt: "Prompt per le AI", share: "Copia link", copyErrors: "Copia gli errori per l'AI",
     themeDark: "Tema scuro", themeLight: "Tema chiaro", tooLong: "Questo brano è troppo lungo per un link: scarica il file .loma.",
     badLink: "Il link non contiene un brano leggibile.",
+    staleErrors: "Questo è l'ultimo brano compilato: ora il sorgente ha errori, e ciò che vedi e senti non è il sorgente.",
+    staleEdited: "Questo è l'ultimo brano compilato: da allora il sorgente è cambiato.",
+    linkTooBig: "Il brano in questo link supera 1 MB: troppo grande per aprirlo da un link.",
+    fileTooBig: "Questo file supera 5 MB: troppo grande per questa pagina. Usa il compilatore da riga di comando.",
+    rollTooBig: "Troppe note da disegnare; riproduzione e download funzionano lo stesso.",
     play: "Riproduci", stop: "Ferma", rewind: "All'inizio", volume: "Volume",
     synthNote: "Il suono viene da un piccolo sintetizzatore dentro questa pagina, non da strumenti veri. Clicca sul rullo per spostare il cursore.",
+    sampledNote: "Gli strumenti registrati vengono caricati da gleitz.github.io quando premi Riproduci (sound font FluidR3_GM, CC BY 3.0); la batteria, e ogni strumento che non si riesce a caricare, vengono da un piccolo sintetizzatore in questa pagina. Clicca sul rullo per spostare il cursore.",
+    sampled: "Strumenti registrati", loading: "Carico gli strumenti...", someSynth: "Alcuni strumenti non sono stati caricati: al loro posto suona il sintetizzatore.",
+    saveWav: "Scarica WAV", rendering: "Calcolo l'audio...", wavTooLong: "Questo brano dura più di 15 minuti: troppo per un file WAV creato nella pagina.",
+    wavFailed: "In questo browser non è stato possibile creare il file audio.", savedWavZip: "Salvato come .zip che contiene il file .wav.",
     saveMidi: "Scarica MIDI", saveLoma: "Scarica LOMA",
     convertNote: "Da MIDI a LOMA: apri un file .mid e viene riscritto come sorgente LOMA, evento per evento. Da LOMA a MIDI: scarica il file compilato.",
+    dawTitle: "Scegli i tuoi suoni: apri il brano in FL Studio o in un'altra DAW",
+    dawIntro: "Il file MIDI contiene le note, non i suoni. Un programma musicale lo apre con un canale per ogni track di LOMA, e lì scegli lo strumento di ciascuno. In FL Studio:",
+    daw: ["Premi Scarica MIDI in questa pagina.",
+      "In FL Studio scegli File > Import > MIDI file e seleziona il file .mid, oppure trascinalo sul desktop di FL Studio. (Trascinato sul Piano roll finisce in un solo canale.)",
+      "Nella finestra Import MIDI data attiva Start new project e Create one channel per track.",
+      "Channel type: FLEX dà a ogni traccia un suono General MIDI pronto da ascoltare; MIDI Out lascia i canali vuoti, da collegare ai tuoi plugin.",
+      "Attiva Import time signatures se il brano cambia metro. Lascia spento Realign events, così le note restano dove LOMA le ha messe.",
+      "Premi Accept. Ogni canale contiene le note di una traccia: sostituisci il suo strumento con il suono che vuoi."],
+    dawNote: "Controlla che il tempo del progetto sia quello del brano, e impostalo a mano se non lo è. Il pedale e gli altri controller possono dover essere importati a parte, dall'Event Editor di FL Studio. Ogni altra DAW (Ableton Live, Logic, GarageBand, Reaper, Cubase, MuseScore) apre lo stesso file: di solito basta trascinarlo in un progetto vuoto.",
     cheatTitle: "La sintassi in un minuto", valid: "Valido", errors: (n) => n + (n === 1 ? " errore" : " errori"),
     line: "riga", tracks: "Tracce", bars: "Battute", notes: "Note", length: "Durata", size: "Dimensione MIDI", hash: "SHA-256",
     bytes: "byte", empty: "Ancora niente da riprodurre.", loadedMidi: (n) => "File MIDI convertito in LOMA." + (n ? " Avvisi: " : ""),
@@ -2534,6 +2862,9 @@ const T = {
       ["bar Cm Ab  tempo=96>70", "accordi della battuta, cambio di tempo facoltativo"],
       ["bar F meter=3/4 key=F", "metro e tonalità da questa battuta alla fine della sezione (loma 1.1)"],
       ["Pno: E5/1 ⏎ Pno: C3/1", "due linee di un track in una battuta sono due voci (loma 1.1)"],
+      ["C5/4{grace=B4}  D5/2{trill}  [C4 E4 G4]/2{arp}", "ornamenti: acciaccatura, trillo (rullo sulla batteria), accordo arpeggiato (loma 1.2)"],
+      ["section b from a ⏎ bar 2 F G", "una copia di una sezione in cui cambiano solo le battute numerate (loma 1.2)"],
+      ["program=48", "il track cambia strumento da questo punto in poi (loma 1.2)"],
       ["pattern arp base=3 dur=/8 : 1 3 5 3", "toni dell'accordo: 1 3 5 7, 8 10 12 un'ottava sopra"],
       ["LH: use arp", "riempie la battuta con un pattern"], ["RH: C5/2 | D5/2", "una parte per accordo"],
       ["pedal+  cc7=100  bend=0>600/4", "controlli e rampe"], ["play verse x2 transpose=+2", "arrangiamento"]],
@@ -2555,7 +2886,7 @@ const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent
 let muted = new Set();
 let playing = null;        // { ctx-relative start, timer, nodes }
 let playhead = 0;          // ticks
-let audio = null, noise = null;
+let audio = null;
 
 // ------------------------------------------------------------------ model from the compiler output
 function buildModel(result) {
@@ -2563,12 +2894,13 @@ function buildModel(result) {
   const song = compiled.song;
   const tempos = [], notes = [], open = new Map();
   const tracks = song.tracks.map((tr) => ({ name: tr.name, drums: tr.kind === "drums", program: tr.program, cc: [], bends: [], pedal: [], count: 0 }));
+  const programs = song.tracks.map((tr) => tr.program);      // the instrument of each track at the tick being read
   for (const e of compiled.events) {
     if (e.kind === "tempo") tempos.push({ tick: e.tick, bpm: e.data.bpm });
     else if (e.kind === "note_on") {
       const key = e.track * 128 + e.pitch;
       if (!open.has(key)) open.set(key, []);
-      open.get(key).push({ track: e.track, pitch: e.pitch, vel: e.data.vel, on: e.tick, off: e.tick });
+      open.get(key).push({ track: e.track, pitch: e.pitch, vel: e.data.vel, on: e.tick, off: e.tick, program: programs[e.track] });
     } else if (e.kind === "note_off") {
       const n = (open.get(e.track * 128 + e.pitch) || []).shift();
       if (n) { n.off = e.tick; notes.push(n); tracks[e.track].count++; }
@@ -2576,6 +2908,7 @@ function buildModel(result) {
       if (e.data.controller === 64) tracks[e.track].pedal.push({ tick: e.tick, down: e.data.value >= 64 });
       else if (e.data.controller === 7 || e.data.controller === 11) tracks[e.track].cc.push({ tick: e.tick, num: e.data.controller, value: e.data.value });
     } else if (e.kind === "bend") tracks[e.track].bends.push({ tick: e.tick, value: e.data.value });
+    else if (e.kind === "program") programs[e.track] = e.data.program;
   }
   let sec = 0;
   const segs = tempos.map((tp, i) => {
@@ -2614,11 +2947,18 @@ function buildModel(result) {
 }
 
 // ------------------------------------------------------------------ compile and report
+// What is shown and played is the last piece that compiled; say so whenever it is not the source on screen.
+function renderStale() {
+  const stale = !!model && (dirty || lastErrors.length > 0);
+  roll.classList.toggle("stale", stale);
+  $("staleNote").hidden = !stale;
+  $("staleNote").textContent = stale ? t(dirty ? "staleEdited" : "staleErrors") : "";
+}
+
 function compile() {
   const text = src.value;
   store.set("loma-draft", text);
   dirty = false;
-  roll.classList.remove("stale");
   let result = null;
   lastErrors = [];
   try {
@@ -2633,11 +2973,14 @@ function compile() {
     muted = new Set([...muted].filter((i) => i < model.tracks.length));
     playhead = Math.min(playhead, model.end);
   }
+  if (!result) stop();                  // never keep playing a piece that is no longer the source
   renderGutter();
   renderStatus();
+  renderStale();
   if (result) { renderTracks(); renderFacts(); draw(); }
   $("play").disabled = !model || model.notes.length === 0;
   $("saveMidi").disabled = !result;
+  $("saveWav").disabled = !result || !model || model.notes.length === 0;
 }
 
 function renderGutter() {
@@ -2759,6 +3102,12 @@ function draw() {
     g.fillText(t("empty"), 12, 24);
     return;
   }
+  if (model.notes.length > ROLL_LIMIT) {
+    g.fillStyle = col("--muted");
+    g.font = "13px " + col("--sans");
+    g.fillText(t("rollTooBig"), 12, 24);
+    return;
+  }
   const m = model, top = 18, x = (tick) => (tick / m.end) * w;
   const hasDrums = m.tracks.some((tr) => tr.drums && tr.count > 0);
   const drumH = hasDrums ? Math.min(64, h * 0.22) : 0, pitchH = h - top - drumH - (hasDrums ? 6 : 0);
@@ -2827,20 +3176,24 @@ function family(program) {
   return { wave: "sawtooth", attack: 0.02, decay: 0.3, sustain: 0.6, cutoff: 2600 };
 }
 
-function melodicVoice(n, tr, t0, t1, out) {
-  const ctx = audio, f = family(tr.program);
+// Pitch bend of the track during a note, on the detune parameter of its source: +-8192 = +-2 semitones.
+function applyBends(param, n, tr, t0) {
+  const bends = tr.bends;
+  if (!bends.length || !param) return;
+  let lo = 0, hi = bends.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (bends[mid].sec <= n.onSec) lo = mid + 1; else hi = mid; }
+  param.setValueAtTime(lo > 0 ? bends[lo - 1].value / 8192 * 200 : 0, t0);
+  for (let i = lo; i < bends.length && bends[i].sec < n.offSec; i++) {
+    param.setValueAtTime(bends[i].value / 8192 * 200, t0 + bends[i].sec - n.onSec);
+  }
+}
+
+function melodicVoice(ctx, n, tr, t0, t1, out) {
+  const f = family(n.program);
   const osc = ctx.createOscillator(), filter = ctx.createBiquadFilter(), amp = ctx.createGain();
   osc.type = f.wave;
   osc.frequency.value = 440 * Math.pow(2, (n.pitch - 69) / 12);
-  const bends = tr.bends;
-  if (bends.length) {                    // +-8192 = +-2 semitones
-    let lo = 0, hi = bends.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (bends[mid].sec <= n.onSec) lo = mid + 1; else hi = mid; }
-    osc.detune.setValueAtTime(lo > 0 ? bends[lo - 1].value / 8192 * 200 : 0, t0);
-    for (let i = lo; i < bends.length && bends[i].sec < n.offSec; i++) {
-      osc.detune.setValueAtTime(bends[i].value / 8192 * 200, t0 + bends[i].sec - n.onSec);
-    }
-  }
+  applyBends(osc.detune, n, tr, t0);
   filter.type = "lowpass";
   filter.frequency.value = f.cutoff * (0.5 + n.vel / 127);
   const peak = Math.pow(n.vel / 127, 1.5) * 0.2;
@@ -2853,15 +3206,144 @@ function melodicVoice(n, tr, t0, t1, out) {
   osc.stop(Math.max(t1, t0 + f.attack) + 0.4);
 }
 
+// ---- sampled instruments: recordings of single notes, loaded from another site only when a piece needs them
+const GM_NAMES = [
+  "acoustic_grand_piano", "bright_acoustic_piano", "electric_grand_piano", "honkytonk_piano", "electric_piano_1",
+  "electric_piano_2", "harpsichord", "clavinet", "celesta", "glockenspiel", "music_box", "vibraphone", "marimba",
+  "xylophone", "tubular_bells", "dulcimer", "drawbar_organ", "percussive_organ", "rock_organ", "church_organ",
+  "reed_organ", "accordion", "harmonica", "tango_accordion", "acoustic_guitar_nylon", "acoustic_guitar_steel",
+  "electric_guitar_jazz", "electric_guitar_clean", "electric_guitar_muted", "overdriven_guitar", "distortion_guitar",
+  "guitar_harmonics", "acoustic_bass", "electric_bass_finger", "electric_bass_pick", "fretless_bass", "slap_bass_1",
+  "slap_bass_2", "synth_bass_1", "synth_bass_2", "violin", "viola", "cello", "contrabass", "tremolo_strings",
+  "pizzicato_strings", "orchestral_harp", "timpani", "string_ensemble_1", "string_ensemble_2", "synth_strings_1",
+  "synth_strings_2", "choir_aahs", "voice_oohs", "synth_choir", "orchestra_hit", "trumpet", "trombone", "tuba",
+  "muted_trumpet", "french_horn", "brass_section", "synth_brass_1", "synth_brass_2", "soprano_sax", "alto_sax",
+  "tenor_sax", "baritone_sax", "oboe", "english_horn", "bassoon", "clarinet", "piccolo", "flute", "recorder",
+  "pan_flute", "blown_bottle", "shakuhachi", "whistle", "ocarina", "lead_1_square", "lead_2_sawtooth",
+  "lead_3_calliope", "lead_4_chiff", "lead_5_charang", "lead_6_voice", "lead_7_fifths", "lead_8_bass__lead",
+  "pad_1_new_age", "pad_2_warm", "pad_3_polysynth", "pad_4_choir", "pad_5_bowed", "pad_6_metallic", "pad_7_halo",
+  "pad_8_sweep", "fx_1_rain", "fx_2_soundtrack", "fx_3_crystal", "fx_4_atmosphere", "fx_5_brightness", "fx_6_goblins",
+  "fx_7_echoes", "fx_8_scifi", "sitar", "banjo", "shamisen", "koto", "kalimba", "bagpipe", "fiddle", "shanai",
+  "tinkle_bell", "agogo", "steel_drums", "woodblock", "taiko_drum", "melodic_tom", "synth_drum", "reverse_cymbal",
+  "guitar_fret_noise", "breath_noise", "seashore", "bird_tweet", "telephone_ring", "helicopter", "applause",
+  "gunshot"];
+const SAMPLE_BASE = "https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM/";
+const NOTE_FILES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+const bank = new Map();     // "program/pitch" -> AudioBuffer, or null when it could not be loaded
+let loading = false;
+
+// One recording every three semitones, from A0 to C8: the notes in between are the nearest one, retuned.
+function samplePitch(pitch) {
+  return 21 + 3 * Math.round((Math.min(108, Math.max(21, pitch)) - 21) / 3);
+}
+const sampleKey = (n) => n.program + "/" + samplePitch(n.pitch);
+
+async function loadSamples(m) {
+  const wanted = new Map();
+  for (const n of m.notes) {
+    if (!m.tracks[n.track].drums && !bank.get(sampleKey(n))) wanted.set(sampleKey(n), [n.program, samplePitch(n.pitch)]);
+  }
+  if (wanted.size === 0) return 0;
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const decoder = audio || new Offline(1, 1, 44100);
+  let failed = 0;
+  await Promise.all(Array.from(wanted, async ([key, [program, pitch]]) => {
+    const url = SAMPLE_BASE + GM_NAMES[program] + "-mp3/" + NOTE_FILES[pitch % 12] + (Math.floor(pitch / 12) - 1) + ".mp3";
+    const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 20000);
+    try {
+      const res = await fetch(url, { signal: abort.signal });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const bytes = await res.arrayBuffer();
+      bank.set(key, await new Promise((ok, no) => decoder.decodeAudioData(bytes, ok, no)));
+    } catch (e) {
+      bank.set(key, null);
+      failed++;
+    }
+    clearTimeout(timer);
+  }));
+  return failed;
+}
+
+// Instruments that hold a note as long as it is written (organs, bowed strings, winds, pads): their
+// recordings last about 3 seconds, so a longer note is made of overlapping copies of the steady part.
+const sustained = (p) => (p >= 16 && p <= 23) || (p >= 40 && p <= 44) || (p >= 48 && p <= 95) || (p >= 109 && p <= 111);
+const SAMPLE_GAIN = 3.2, FADE = 0.35, STEADY_FROM = 0.8, TAIL = 0.2;
+
+function sampleVoice(ctx, n, tr, buffer, t0, t1, out) {
+  const rate = Math.pow(2, (n.pitch - samplePitch(n.pitch)) / 12);
+  const release = Math.max(t1, t0 + 0.03), stopAt = release + 0.5;
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(Math.pow(n.vel / 127, 1.4) * SAMPLE_GAIN, t0);
+  env.gain.setTargetAtTime(0, release, 0.07);
+  env.connect(out);
+  const piece = (at, from, dest) => {
+    const node = ctx.createBufferSource();
+    node.buffer = buffer;
+    node.playbackRate.value = rate;
+    applyBends(node.detune, n, tr, t0);
+    node.connect(dest);
+    node.start(at, from);
+    node.stop(stopAt);
+  };
+  const first = (buffer.duration - TAIL) / rate;            // seconds of sound of the whole recording
+  if (!sustained(n.program) || stopAt - t0 <= first || buffer.duration < STEADY_FROM + TAIL + 3 * FADE) {
+    piece(t0, 0, env);
+    return;
+  }
+  const steady = (buffer.duration - TAIL - STEADY_FROM) / rate;
+  let at = t0, length = first, from = 0;
+  for (let k = 0; k < 400 && at < stopAt; k++) {
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(k === 0 ? 1 : 0, at);
+    if (k > 0) gain.gain.linearRampToValueAtTime(1, at + FADE);
+    gain.gain.setValueAtTime(1, at + length - FADE);
+    gain.gain.linearRampToValueAtTime(0, at + length);
+    gain.connect(env);
+    piece(at, from, gain);
+    at += length - FADE;
+    length = steady;
+    from = STEADY_FROM;
+  }
+}
+
+// ---- drums: always synthesized
+const TOM = (hz) => ({ tone: [hz, hz * 0.62, 0.13], decay: 0.28 });
+const HAND = (hz) => ({ tone: [hz, hz * 0.8, 0.05], decay: 0.16 });
+const BLOCK = (hz, decay) => ({ tone: [hz, hz, 0.01], decay: decay });
 const DRUM = {
-  36: { tone: [120, 45, 0.12], decay: 0.22 }, 38: { tone: [190, 150, 0.05], noise: [1800, "bandpass"], decay: 0.16 },
-  42: { noise: [7000, "highpass"], decay: 0.04 }, 46: { noise: [6000, "highpass"], decay: 0.28 },
-  49: { noise: [3800, "highpass"], decay: 1.1 }, 51: { noise: [6500, "highpass"], decay: 0.45 },
-  50: { tone: [170, 110, 0.12], decay: 0.25 }, 47: { tone: [125, 80, 0.14], decay: 0.3 },
+  35: { tone: [105, 42, 0.12], decay: 0.24 }, 36: { tone: [120, 45, 0.12], decay: 0.22 },
+  37: { tone: [800, 500, 0.01], noise: [2500, "bandpass"], decay: 0.05 },
+  38: { tone: [190, 150, 0.05], noise: [1800, "bandpass"], decay: 0.16 }, 39: { noise: [1300, "bandpass"], decay: 0.13 },
+  40: { tone: [210, 160, 0.05], noise: [2400, "bandpass"], decay: 0.14 },
+  41: TOM(85), 43: TOM(100), 45: TOM(115), 47: TOM(125), 48: TOM(150), 50: TOM(170),
+  42: { noise: [7000, "highpass"], decay: 0.04 }, 44: { noise: [6500, "highpass"], decay: 0.06 }, 46: { noise: [6000, "highpass"], decay: 0.28 },
+  49: { noise: [3800, "highpass"], decay: 1.1 }, 57: { noise: [3400, "highpass"], decay: 1.2 }, 52: { noise: [2800, "highpass"], decay: 0.9 },
+  55: { noise: [5200, "highpass"], decay: 0.5 }, 51: { noise: [6500, "highpass"], decay: 0.45 }, 59: { noise: [6000, "highpass"], decay: 0.5 },
+  53: { tone: [3100, 3100, 0.01], noise: [6500, "highpass"], decay: 0.4 }, 54: { noise: [8000, "highpass"], decay: 0.12 },
+  56: BLOCK(560, 0.22), 58: { noise: [900, "bandpass"], decay: 0.5 },
+  60: HAND(400), 61: HAND(300), 62: HAND(330), 63: HAND(280), 64: HAND(200), 65: HAND(260), 66: HAND(190),
+  67: BLOCK(950, 0.2), 68: BLOCK(640, 0.2), 69: { noise: [7500, "highpass"], decay: 0.07 }, 70: { noise: [9000, "highpass"], decay: 0.05 },
+  71: BLOCK(2300, 0.1), 72: BLOCK(2100, 0.35), 73: { noise: [4200, "bandpass"], decay: 0.08 }, 74: { noise: [3800, "bandpass"], decay: 0.3 },
+  75: BLOCK(2500, 0.06), 76: BLOCK(1100, 0.07), 77: BLOCK(800, 0.08), 78: HAND(700), 79: HAND(520),
+  80: BLOCK(4200, 0.08), 81: BLOCK(4200, 0.9),
 };
 
-function drumVoice(n, t0, out) {
-  const ctx = audio, d = DRUM[n.pitch] || { noise: [3000, "bandpass"], decay: 0.08 };
+const noises = new WeakMap();
+function noiseBuffer(ctx) {         // the same noise every time, not a new random one at each run
+  if (!noises.has(ctx)) {
+    const buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), data = buffer.getChannelData(0);
+    let seed = 22222;
+    for (let i = 0; i < data.length; i++) {
+      seed = (seed * 16807) % 2147483647;
+      data[i] = seed / 1073741823.5 - 1;
+    }
+    noises.set(ctx, buffer);
+  }
+  return noises.get(ctx);
+}
+
+function drumVoice(ctx, n, t0, out) {
+  const d = DRUM[n.pitch] || { noise: [3000, "bandpass"], decay: 0.08 };
   const level = Math.pow(n.vel / 127, 1.3) * 0.5;
   if (d.tone) {
     const osc = ctx.createOscillator(), amp = ctx.createGain();
@@ -2875,35 +3357,35 @@ function drumVoice(n, t0, out) {
   }
   if (d.noise) {
     const srcNode = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), amp = ctx.createGain();
-    srcNode.buffer = noise;
+    srcNode.buffer = noiseBuffer(ctx);
     srcNode.loop = true;
     filter.type = d.noise[1];
     filter.frequency.value = d.noise[0];
     amp.gain.setValueAtTime(level * 0.6, t0);
     amp.gain.exponentialRampToValueAtTime(0.0008, t0 + d.decay);
     srcNode.connect(filter).connect(amp).connect(out);
-    srcNode.start(t0, Math.random());
+    srcNode.start(t0, ((n.on * 7 + n.pitch * 131) % 1000) / 1000);
     srcNode.stop(t0 + d.decay + 0.05);
   }
 }
 
-function play() {
-  if (!model) return;
-  if (!audio) {
-    audio = new (window.AudioContext || window.webkitAudioContext)();
-    noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
-    const data = noise.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  }
-  audio.resume();
-  if (playhead >= model.end) playhead = 0;
-  const m = model, offset = m.tickToSec(playhead), start = audio.currentTime + 0.08;
-  const master = audio.createGain(), limiter = audio.createDynamicsCompressor();
-  master.gain.value = $("volume").value / 100;
-  master.connect(limiter).connect(audio.destination);
+// ---- playback
+function startVoice(ctx, m, n, t0, t1, out, sampled) {
+  const tr = m.tracks[n.track];
+  if (tr.drums) { drumVoice(ctx, n, t0, out); return; }
+  const buffer = sampled ? bank.get(sampleKey(n)) : null;
+  if (buffer) sampleVoice(ctx, n, tr, buffer, t0, t1, out);
+  else melodicVoice(ctx, n, tr, t0, t1, out);
+}
+
+// master -> limiter -> output, and for each track a gain for volume and expression (cc7, cc11) and one for mute
+function mixer(ctx, m, offset, volume) {
+  const master = ctx.createGain(), limiter = ctx.createDynamicsCompressor();
+  master.gain.value = volume;
+  master.connect(limiter).connect(ctx.destination);
   const levels = [], mutes = [], state = [];
   m.tracks.forEach((tr, i) => {
-    const level = audio.createGain(), mute = audio.createGain();
+    const level = ctx.createGain(), mute = ctx.createGain();
     const st = { cc7: 100, cc11: 127, next: 0 };
     while (st.next < tr.cc.length && tr.cc[st.next].sec <= offset) { st["cc" + tr.cc[st.next].num] = tr.cc[st.next].value; st.next++; }
     level.gain.value = (st.cc7 / 127) * (st.cc11 / 127);
@@ -2911,6 +3393,30 @@ function play() {
     level.connect(mute).connect(master);
     levels.push(level); mutes.push(mute); state.push(st);
   });
+  return { master, levels, mutes, state };
+}
+
+const useSamples = () => standalone && $("sampled").checked;
+
+async function play() {
+  if (!model || loading) return;
+  if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+  audio.resume();
+  const m = model, sampled = useSamples();
+  if (sampled) {
+    loading = true;
+    $("play").disabled = true;
+    $("clock").textContent = t("loading");
+    const failed = await loadSamples(m);
+    loading = false;
+    $("play").disabled = dirty || !model || model.notes.length === 0;
+    draw();
+    if (failed > 0) notice(t("someSynth"));
+    if (model !== m || dirty || playing) return;
+  }
+  if (playhead >= m.end) playhead = 0;
+  const offset = m.tickToSec(playhead), start = audio.currentTime + 0.08;
+  const { master, levels, mutes, state } = mixer(audio, m, offset, $("volume").value / 100);
   let index = 0;
   while (index < m.notes.length && m.notes[index].onSec < offset) index++;
   const pump = () => {
@@ -2924,9 +3430,8 @@ function play() {
       }
     });
     while (index < m.notes.length && m.notes[index].onSec < horizon) {
-      const n = m.notes[index++], tr = m.tracks[n.track];
-      const t0 = Math.max(audio.currentTime, start + n.onSec - offset), t1 = start + n.offSec - offset;
-      if (tr.drums) drumVoice(n, t0, levels[n.track]); else melodicVoice(n, tr, t0, t1, levels[n.track]);
+      const n = m.notes[index++];
+      startVoice(audio, m, n, Math.max(audio.currentTime, start + n.onSec - offset), start + n.offSec - offset, levels[n.track], sampled);
     }
     if (now >= m.total + 0.4) { stop(); playhead = 0; draw(); }
   };
@@ -2951,6 +3456,64 @@ function stop() {
   setTimeout(() => master.disconnect(), 200);
   playing = null;
   $("play").textContent = t("play");
+}
+
+// ---- the whole piece as an audio file: the same sound as the playback, computed faster than real time
+const WAV_RATE = 44100, WAV_LIMIT = 900;
+
+function wavBytes(buffer) {
+  const frames = buffer.length, channels = buffer.numberOfChannels, size = frames * channels * 2;
+  const out = new DataView(new ArrayBuffer(44 + size));
+  const text = (at, s) => { for (let i = 0; i < s.length; i++) out.setUint8(at + i, s.charCodeAt(i)); };
+  text(0, "RIFF"); out.setUint32(4, 36 + size, true); text(8, "WAVEfmt ");
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, channels, true);
+  out.setUint32(24, buffer.sampleRate, true); out.setUint32(28, buffer.sampleRate * channels * 2, true);
+  out.setUint16(32, channels * 2, true); out.setUint16(34, 16, true);
+  text(36, "data"); out.setUint32(40, size, true);
+  const data = [];
+  for (let c = 0; c < channels; c++) data.push(buffer.getChannelData(c));
+  let at = 44;
+  for (let i = 0; i < frames; i++) {
+    for (let c = 0; c < channels; c++) {
+      const x = Math.max(-1, Math.min(1, data[c][i]));
+      out.setInt16(at, Math.round(x < 0 ? x * 32768 : x * 32767), true);
+      at += 2;
+    }
+  }
+  return new Uint8Array(out.buffer);
+}
+
+async function renderWav() {
+  const m = model, Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!m || dirty || lastErrors.length > 0 || loading || !Offline) return;
+  if (m.total > WAV_LIMIT) { notice(t("wavTooLong")); return; }
+  const button = $("saveWav"), sampled = useSamples();
+  loading = true;
+  button.disabled = true;
+  button.textContent = t("rendering");
+  try {
+    const failed = sampled ? await loadSamples(m) : 0;
+    const ctx = new Offline(2, Math.ceil((m.total + 2) * WAV_RATE), WAV_RATE), lead = 0.05;
+    const { levels, state } = mixer(ctx, m, 0, 0.8);
+    m.tracks.forEach((tr, i) => {
+      const st = state[i];
+      for (let k = st.next; k < tr.cc.length; k++) {
+        st["cc" + tr.cc[k].num] = tr.cc[k].value;
+        levels[i].gain.setValueAtTime((st.cc7 / 127) * (st.cc11 / 127), tr.cc[k].sec + lead);
+      }
+    });
+    for (const n of m.notes) {
+      if (!muted.has(n.track)) startVoice(ctx, m, n, n.onSec + lead, n.offSec + lead, levels[n.track], sampled);
+    }
+    const rendered = await ctx.startRendering();
+    await saveFile(baseName() + ".wav", wavBytes(rendered), "wav");
+    if (failed > 0) notice(t("someSynth"));
+  } catch (e) {
+    notice(t("wavFailed"));
+  }
+  loading = false;
+  button.textContent = t("saveWav");
+  button.disabled = dirty || lastErrors.length > 0 || !model;
 }
 
 // ------------------------------------------------------------------ files
@@ -3021,12 +3584,16 @@ function isDark() {
   return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
 }
 
+function renderSoundNote() {
+  $("soundNote").textContent = t(useSamples() ? "sampledNote" : "synthNote");
+}
+
 function renderTheme() {
   $("theme").textContent = t(isDark() ? "themeLight" : "themeDark");
 }
 
 // A piece travels in the link as "#z=" (deflate) or "#u=" (plain), both base64url of the UTF-8 source.
-const LINK_LIMIT = 60000;
+const LINK_LIMIT = 60000, SOURCE_LIMIT = 1 << 20, FILE_LIMIT = 5 << 20, ROLL_LIMIT = 50000;
 function toBase64Url(bytes) {
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -3038,27 +3605,43 @@ function fromBase64Url(text) {
   for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
   return bytes;
 }
-async function pipeBytes(bytes, stream) {
-  const out = new Response(new Blob([bytes]).stream().pipeThrough(stream));
-  return new Uint8Array(await out.arrayBuffer());
+// The bytes that come out of a (de)compression stream; it stops as soon as they are more than 'limit'.
+async function pipeBytes(bytes, stream, limit) {
+  const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) {
+      reader.cancel().catch(() => {});
+      throw new RangeError("too large");
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) { out.set(chunk, at); at += chunk.length; }
+  return out;
 }
 async function shareLink() {
   const bytes = new TextEncoder().encode(src.value);
   let part = "u=" + toBase64Url(bytes);
   if (typeof CompressionStream === "function") {
-    try { part = "z=" + toBase64Url(await pipeBytes(bytes, new CompressionStream("deflate-raw"))); } catch (e) { /* keep the plain form */ }
+    try { part = "z=" + toBase64Url(await pipeBytes(bytes, new CompressionStream("deflate-raw"), LINK_LIMIT)); } catch (e) { /* keep the plain form */ }
   }
-  return part.length > LINK_LIMIT ? null : location.origin + location.pathname + "#" + part;
+  return part.length > LINK_LIMIT || bytes.length > SOURCE_LIMIT ? null : location.origin + location.pathname + "#" + part;
 }
 async function sourceFromLink() {
   const m = /^#([zu])=([A-Za-z0-9_-]+)$/.exec(location.hash);
   if (!m || m[2].length > LINK_LIMIT) return null;
   try {
     let bytes = fromBase64Url(m[2]);
-    if (m[1] === "z") bytes = await pipeBytes(bytes, new DecompressionStream("deflate-raw"));
+    if (m[1] === "z") bytes = await pipeBytes(bytes, new DecompressionStream("deflate-raw"), SOURCE_LIMIT);
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch (e) {
-    notice(t("badLink"));
+    notice(t(e instanceof RangeError ? "linkTooBig" : "badLink"));
     return null;
   }
 }
@@ -3074,16 +3657,17 @@ async function saveFile(name, data, kind) {
     // inside Claude a page may only hand over a few file types: .mid goes in a .zip, .loma as .txt
     const downloads = await window.claude.use("downloads");
     if (!downloads) { notice(t("noSave")); return; }
-    const payload = kind === "midi" ? { filename: baseName() + ".zip", data: zipOne(name, data) } : { filename: baseName() + ".txt", data: data };
+    const binary = kind === "midi" || kind === "wav";
+    const payload = binary ? { filename: baseName() + ".zip", data: zipOne(name, data) } : { filename: baseName() + ".txt", data: data };
     try {
       await downloads.save(payload);
-      notice(kind === "midi" ? t("savedZip") : t("savedTxt"));
+      notice(kind === "midi" ? t("savedZip") : kind === "wav" ? t("savedWavZip") : t("savedTxt"));
     } catch (e) {
       notice(e && e.code === "declined" ? t("declined") : t("noSave"));
     }
     return;
   }
-  const url = URL.createObjectURL(new Blob([data], { type: kind === "midi" ? "audio/midi" : "text/plain" }));
+  const url = URL.createObjectURL(new Blob([data], { type: kind === "midi" ? "audio/midi" : kind === "wav" ? "audio/wav" : "text/plain" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -3102,6 +3686,7 @@ function setSource(text) {
 }
 
 function openFile(file) {
+  if (file.size > FILE_LIMIT) { notice(t("fileTooBig")); return; }
   const reader = new FileReader();
   reader.onload = () => {
     const bytes = new Uint8Array(reader.result);
@@ -3129,11 +3714,20 @@ function applyLanguage() {
   $("linkSpec").href = "https://github.com/manuellomartire/loma/blob/main/" + (lang === "it" ? "SPEC.it.md" : "SPEC.md");
   $("linkPrompt").href = "https://github.com/manuellomartire/loma/blob/main/experiment/" + (lang === "it" ? "prompt.it.md" : "prompt.md");
   renderTheme();
+  renderSoundNote();
+  renderStale();
   $("play").textContent = playing ? t("stop") : t("play");
   const sel = $("examples");
   sel.textContent = "";
   sel.append(new Option(t("example") + "…", ""));
   EXAMPLES.forEach((ex, i) => sel.append(new Option(ex.name, String(i))));
+  const daw = $("daw");
+  daw.textContent = "";
+  for (const step of t("daw")) {
+    const li = document.createElement("li");
+    li.textContent = step;
+    daw.append(li);
+  }
   const cheat = $("cheat");
   cheat.textContent = "";
   for (const [code, text] of t("cheat")) {
@@ -3154,10 +3748,11 @@ function markDirty() {
   store.set("loma-draft", src.value);
   if (dirty) return;
   dirty = true;
-  roll.classList.add("stale");
+  renderStale();
   stop();
   $("play").disabled = true;
   $("saveMidi").disabled = true;
+  $("saveWav").disabled = true;
   renderStatus();
 }
 src.addEventListener("input", markDirty);
@@ -3224,6 +3819,9 @@ $("theme").addEventListener("click", () => {
 });
 $("saveMidi").addEventListener("click", () => { if (model && lastErrors.length === 0 && !dirty) saveFile(baseName() + ".mid", model.midi, "midi"); });
 $("saveLoma").addEventListener("click", () => saveFile(baseName() + ".loma", src.value, "loma"));
+$("saveWav").addEventListener("click", renderWav);
+$("dawHelp").addEventListener("click", () => { $("dawBox").open = true; $("dawBox").scrollIntoView({ block: "start", behavior: "smooth" }); });
+$("sampled").addEventListener("change", () => { store.set("loma-sampled", $("sampled").checked ? "1" : "0"); stop(); renderSoundNote(); });
 $("lang").addEventListener("click", () => { lang = lang === "it" ? "en" : "it"; store.set("loma-lang", lang); applyLanguage(); });
 window.addEventListener("resize", draw);
 const repaint = () => { renderTheme(); draw(); };
@@ -3237,7 +3835,10 @@ if (standalone) {
   const theme = store.get("loma-theme");
   if (theme === "dark" || theme === "light") document.documentElement.setAttribute("data-theme", theme);
   $("share").hidden = false;
+  $("sampledBox").hidden = false;       // recorded instruments come from another site: only where the page can reach it
+  $("sampled").checked = store.get("loma-sampled") !== "0";
 }
+if (!(window.OfflineAudioContext || window.webkitOfflineAudioContext)) $("saveWav").hidden = true;
 src.value = store.get("loma-draft") || EXAMPLES[0].source;
 applyLanguage();
 compile();

@@ -1,0 +1,18 @@
+loma 1.2
+tempo 96
+meter 4/4
+track P ch=1 program=0
+track H ch=2 program=46
+voicing wide base=3 : 1 5 10 12
+
+section a
+  bar C
+    P: [C4 E4 G4 C5]/2{arp} [G4 C4 E4]/2{arp=-30}
+    H: *wide/1{arp=60}
+  bar F
+    P: [F3 A3 C4]/4{arp=480} [F4{o=10} A4{v=30} C5]/4{arp a=stac} [F4]/4{arp} [A4 C5]/4{arp=1 grace=G4}
+    H: *wide/2~{arp=-15 a=leg} *wide/2
+end
+
+play a
+play a transpose=+5

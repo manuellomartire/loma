@@ -1,7 +1,7 @@
 """Event model, canonical ordering and canonical JSON."""
 import json
 
-ORDER = {"meter": -2, "key": -1, "tempo": 0, "note_off": 1, "cc": 2, "bend": 2, "lyric": 2, "note_on": 3}
+ORDER = {"meter": -2, "key": -1, "tempo": 0, "note_off": 1, "cc": 2, "bend": 2, "lyric": 2, "program": 2, "note_on": 3}
 
 
 class Event:
@@ -43,6 +43,8 @@ class Event:
         elif self.kind == "cc":
             d["controller"] = self.data["controller"]
             d["value"] = self.data["value"]
+        elif self.kind == "program":
+            d["program"] = self.data["program"]
         else:
             d["value"] = self.data["value"]
         return d

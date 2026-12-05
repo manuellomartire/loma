@@ -15,7 +15,7 @@ sys.path.insert(0, ROOT)
 
 from loma import SPEC_VERSION, __version__
 from loma.api import compile_text, sha256
-from loma.model import CHORD_INTERVALS, DRUMS, RESERVED, VERSIONS
+from loma.model import CHORD_INTERVALS, DRUMS, DRUMS_12, RESERVED, VERSIONS
 from loma.util import duration_ticks
 
 DOCS = ["README.md", "README.it.md", "SPEC.md", "SPEC.it.md",
@@ -66,7 +66,7 @@ class Documentation(unittest.TestCase):
             for quality, intervals in CHORD_INTERVALS.items():
                 if quality:
                     self.assertIn("| `%s` | %s |" % (quality, " ".join(map(str, intervals))), text, (name, quality))
-            for drum, pitch in DRUMS.items():
+            for drum, pitch in list(DRUMS.items()) + list(DRUMS_12.items()):
                 self.assertRegex(text, r"`%s` \| %d\b" % (drum, pitch))
             for word in RESERVED:
                 self.assertIn(word, text)
@@ -76,9 +76,25 @@ class Documentation(unittest.TestCase):
                 self.assertIn("| %s |" % code, text)
             for version in VERSIONS:
                 self.assertIn("**%s**" % version, text)
+            # the sentence of section 4 that lists the versions a file may declare
+            listed = re.search(r"`loma VERSION[EI]?` (?:with version|con versione) ((?:`[0-9.]+`(?:, | or | o )?)+)", text).group(1)
+            self.assertEqual(re.findall(r"`([0-9.]+)`", listed), list(VERSIONS), name)
+
+    def test_no_document_names_an_old_version_as_the_current_one(self):
+        current = SPEC_VERSION
+        for name in ("SPEC.md", "SPEC.it.md", os.path.join("spec", "grammar.ebnf")):
+            self.assertIn("LOMA %s" % current, read(name).split("\n")[0], name)
+        for name in (os.path.join("experiment", "prompt.md"), os.path.join("experiment", "prompt.it.md")):
+            text = read(name)
+            self.assertIn("loma %s`" % current, text, name)
+            self.assertIn("```loma\nloma %s\n" % current, text, name)
+            self.assertNotRegex(text, r"LOMA 1\.[0-9]", name)
+        for name in (os.path.join("conformance", "README.md"), os.path.join("conformance", "README.it.md"),
+                     os.path.join("js", "loma.js"), os.path.join("js", "package.json")):
+            self.assertNotRegex(read(name)[:400], r"LOMA 1\.[0-9]", name)
 
     def test_versions_agree(self):
-        self.assertEqual(SPEC_VERSION, "1.1")
+        self.assertEqual(SPEC_VERSION, "1.2")
         self.assertIn('version = "%s"' % __version__, read("pyproject.toml"))
         self.assertEqual(json.loads(read(os.path.join("js", "package.json")))["version"], __version__)
         self.assertEqual(json.loads(read(os.path.join("editors", "vscode", "package.json")))["version"], __version__)
@@ -121,7 +137,7 @@ class Examples(unittest.TestCase):
     def test_examples_compile_and_are_deterministic(self):
         paths = sorted(glob.glob(os.path.join(ROOT, "examples", "*.loma")))
         self.assertEqual([os.path.basename(p) for p in paths],
-                         ["brano1.loma", "brano2.loma", "brano3.loma", "carillon.loma", "example.loma", "showcase.loma"])
+                         ["brano1.loma", "brano2.loma", "brano3.loma", "carillon.loma", "example.loma", "serenata.loma", "showcase.loma"])
         for path in paths:
             with open(path, encoding="utf-8") as f:
                 text = f.read()
@@ -153,7 +169,7 @@ class Examples(unittest.TestCase):
             out = subprocess.run([node, script], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(out.returncode, 0, out.stderr)
         pairs = json.loads(out.stdout)
-        self.assertEqual(len(pairs), 6)
+        self.assertEqual(len(pairs), 7)
         for source, digest in pairs:
             self.assertEqual(sha256(compile_text(source)[1]), digest)
         self.assertEqual(subprocess.run([node, "--check", "-"], input=scripts[1], capture_output=True, text=True,

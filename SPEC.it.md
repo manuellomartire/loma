@@ -1,6 +1,6 @@
-# LOMA 1.1 — Specifica del linguaggio
+# LOMA 1.2 — Specifica del linguaggio
 
-Versione del linguaggio: **1.1**. Estensione dei file: `.loma`. Versione inglese: [SPEC.md](SPEC.md). Se i due testi non coincidono, decide la suite di conformità.
+Versione del linguaggio: **1.2**. Estensione dei file: `.loma`. Versione inglese: [SPEC.md](SPEC.md). Se i due testi non coincidono, decide la suite di conformità.
 
 LOMA è un linguaggio testuale per descrivere musica, pensato per essere scritto da un'AI e compilato in modo deterministico in un file MIDI: lo stesso file `.loma` produce lo stesso `.mid`, byte per byte, con qualsiasi compilatore conforme.
 
@@ -80,7 +80,7 @@ Risoluzione: **480 tick per semiminima** (PPQ), non configurabile. Una semibreve
 - **Parole riservate**, non usabili come nomi (`E019`): `loma title tempo meter key track pattern swing voicing section play at bar end repeat use from r pedal bend drums`.
 - Le righe vuote sono ignorate. Ogni istruzione sta su una riga, tranne il contenuto di una linea di track che può continuare (§10.3).
 
-La prima riga non vuota deve essere `loma VERSIONE` con versione `0.1`, `0.2`, `0.3` o `1.0`. Se manca o è sbagliata, il compilatore riporta solo quell'errore. La versione dichiarata decide quali costrutti sono ammessi (§18): usarne uno più recente dà `E020`.
+La prima riga non vuota deve essere `loma VERSIONE` con versione `0.1`, `0.2`, `0.3`, `1.0`, `1.1` o `1.2`. Se manca o è sbagliata, il compilatore riporta solo quell'errore. La versione dichiarata decide quali costrutti sono ammessi (§18): usarne uno più recente dà `E020`.
 
 ## 5. Istruzioni globali
 
@@ -123,6 +123,24 @@ Sui track `drums` si usano i nomi di percussione (o `mN`):
 | `snare` | 38 | `ride` | 51 |
 | `hat` | 42 | `tom1` | 50 |
 | `ohat` | 46 | `tom2` | 47 |
+
+Dalla 1.2 hanno un nome anche gli altri tasti della mappa di percussioni General MIDI:
+
+| Nome | MIDI | Nome | MIDI | Nome | MIDI |
+|---|---|---|---|---|---|
+| `kick2` | 35 | `cowbell` | 56 | `cabasa` | 69 |
+| `rim` | 37 | `crash2` | 57 | `maracas` | 70 |
+| `clap` | 39 | `vibraslap` | 58 | `swhistle` | 71 |
+| `snare2` | 40 | `ride2` | 59 | `lwhistle` | 72 |
+| `ftom2` | 41 | `hbongo` | 60 | `sguiro` | 73 |
+| `ftom` | 43 | `lbongo` | 61 | `lguiro` | 74 |
+| `phat` | 44 | `mconga` | 62 | `claves` | 75 |
+| `ltom` | 45 | `hconga` | 63 | `hwood` | 76 |
+| `htom` | 48 | `lconga` | 64 | `lwood` | 77 |
+| `china` | 52 | `htimbale` | 65 | `mcuica` | 78 |
+| `bell` | 53 | `ltimbale` | 66 | `ocuica` | 79 |
+| `tamb` | 54 | `hagogo` | 67 | `mtriangle` | 80 |
+| `splash` | 55 | `lagogo` | 68 | `triangle` | 81 |
 
 Un nome di percussione su un track melodico, o un nome di nota su un track `drums`, dà `E001`.
 
@@ -224,6 +242,7 @@ I controlli non hanno durata propria: scattano alla posizione del cursore e non 
 | `ccN=V` | control change N (0–127) con valore V (0–127) | 0.2 |
 | `bend=V` | pitch bend, V da −8192 a 8191 (0 = centro) | 0.2 |
 | `ccN=A>B/D`, `bend=A>B/D` | rampa lineare da A a B lungo la durata D | 0.2 |
+| `program=N` | program change: lo strumento del track diventa N (0–127) da questo punto in poi. Ammesso su ogni track; su `drums` sceglie il kit. | 1.2 |
 
 **Rampa.** Con `inizio` = posizione del cursore e `len` = tick della durata D, gli eventi sono:
 
@@ -240,6 +259,25 @@ Esempio: `cc1=10>0/4` (len = 480) dà i valori 10, 8, 7, 6, 5, 3, 2, 1 ai tick 0
 
 ```
 Voce: "Fra" C4/4 "Mar" D4/4 "ti" E4/4 "no" C4/4
+```
+
+### 7.7 Ornamenti (dalla 1.2)
+
+Tre attributi che si scrivono solo nelle graffe di un elemento del contenuto (una nota, un accordo, un voicing): su una linea, su una nota dentro un accordo o in un pattern danno `E001`. Non spostano il cursore e non cambiano la durata scritta.
+
+Qui sotto `inizio`, `fine` e `v` sono l'inizio, la fine e la velocity della nota che suona, dopo legature, durata sonora e offset (§14).
+
+- **`grace=ALTEZZA`**, **`grace=ALTEZZA/D`**: acciaccatura. Una nota in più con altezza ALTEZZA e velocity `v`, da `max(0, inizio − g)` a `inizio`, dove `g` sono i tick della durata D, oppure 60 (`/32`) quando D non è scritta. Quando `inizio` è 0 l'acciaccatura viene omessa. ALTEZZA si scrive come ogni altezza del track (un nome di percussione su `drums`) e viene trasposta insieme alla nota. Su un accordo l'acciaccatura è una sola, prima della prima nota dell'accordo (per un accordo arpeggiato: la prima a suonare).
+- **`trill`**, **`trill=N`**, solo su una nota singola: la nota diventa una serie di note da 60 tick che alterna l'altezza scritta con quella a N semitoni di distanza. N va da 1 a 12 o da −1 a −12; senza valore è 2. Sia `n = (fine − inizio) // 60`, meno 1 se è pari. Se `n < 3` la nota resta com'è scritta. Altrimenti la nota `j` (da 0 a `n − 1`) ha l'altezza scritta quando `j` è pari e l'altezza scritta più N quando è dispari; va da `inizio + 60 * j` a `inizio + 60 * (j + 1)`, e l'ultima finisce a `fine`. La serie finisce quindi sempre sull'altezza scritta. L'altezza raggiunta deve essere 0–127 (`E006`). Su un track `drums` `trill` non prende valore e ripete la stessa percussione: un rullo.
+- **`arp`**, **`arp=N`**, solo su un accordo o un voicing: accordo arpeggiato. Le note si prendono dalla più bassa alla più alta (dalla più alta alla più bassa quando N è negativo) e ognuna inizia `|N|` tick dopo la precedente: la nota di posto `k` (da 0) inizia a `min(inizio + k * |N|, fine − 1)` e conserva la sua fine. N va da 1 a 480 o da −1 a −480; senza valore è 30.
+
+`grace` si può combinare con `trill` o con `arp`. Le note aggiunte da un ornamento sono note come le altre per i limiti (§12) e per duplicati e sovrapposizioni (§14).
+
+```
+C5/4{grace=B4}          un Si breve prima del Do
+D5/2{trill}             Re e Mi si alternano, finendo sul Re
+[C4 E4 G4]/2{arp}       Do, poi Mi 30 tick dopo, poi Sol
+snare/2{trill}          un rullo
 ```
 
 ## 8. Accordi e toni
@@ -380,6 +418,23 @@ end
 
 Una sezione è una sequenza di battute e di blocchi `repeat`. Una sezione mai eseguita viene comunque validata.
 
+**Varianti (dalla 1.2).** Una sezione si può scrivere come copia di un'altra in cui cambiano solo alcune battute:
+
+```
+section verse2 from verse
+  bar 4 G7               # sostituisce la battuta 4: accordi, opzioni e tutte le sue linee
+    RH: G4/2 B4/2
+  bar 8                  # senza accordi: si sostituiscono solo i track scritti qui
+    RH: C5/1
+end
+```
+
+- BASE deve essere una sezione definita **prima** di questa riga (`E004`); può essere a sua volta scritta con `from`.
+- Il corpo contiene solo righe `bar N ...` con le loro linee di track. N è il numero della battuta in BASE: le battute si numerano da 1 nell'ordine in cui sono scritte le loro righe `bar`, e una battuta dentro un blocco `repeat` conta una volta. Un numero che non esiste dà `E004`; lo stesso numero due volte, un `bar` senza numero o un `repeat` danno `E001`.
+- **`bar N ACCORDI [opzioni]`** sostituisce tutta la battuta: accordi, opzioni (`len=`, `tempo=`, `meter=`, `key=`) e linee di track. Le opzioni non riscritte si perdono.
+- **`bar N`** senza accordi conserva accordi, opzioni e linee della battuta, e sostituisce solo i track che hanno almeno una linea sotto di lei (tutte le voci di quel track). Non accetta opzioni (`E001`).
+- Il risultato è la sezione **come se fosse stata scritta per intero**: i blocchi `repeat` di BASE restano dove sono, e metro e tonalità (§10.2) si ricalcolano sulla nuova sequenza di battute. Quindi sostituire una battuta che portava `meter=` senza riscriverlo cambia la lunghezza delle battute dopo di lei.
+
 ### 10.2 Battute
 
 ```
@@ -477,6 +532,7 @@ Eventi a tick assoluti, contati dall'inizio del brano dopo l'espansione. Si scri
 at TICK TRACK ALTEZZA d=TICK [v=VELOCITY]
 at TICK TRACK ccN=V             # dalla 1.0
 at TICK TRACK bend=V            # dalla 1.0
+at TICK TRACK program=N         # dalla 1.2
 at TICK TRACK "testo"           # dalla 1.0
 at TICK tempo=BPM               # dalla 1.0
 at TICK meter=N/D               # dalla 1.1
@@ -488,7 +544,7 @@ at TICK key=K                   # dalla 1.1
 - Le forme `at` non accettano rampe e non vengono trasposte.
 - `at ... meter=` e `at ... key=` scrivono soltanto un'indicazione nel file MIDI (§10.2): non cambiano la lunghezza di nessuna battuta.
 
-`loma decompile` usa queste forme per riscrivere un file MIDI come sorgente LOMA senza perdite; il sorgente dichiara `loma 1.1` solo quando il file ha indicazioni dopo il tick 0.
+`loma decompile` usa queste forme per riscrivere un file MIDI come sorgente LOMA senza perdite; il sorgente dichiara `loma 1.1` solo quando il file ha indicazioni dopo il tick 0, e `loma 1.2` solo quando ha program change dopo il primo evento di un canale.
 
 ## 12. Limiti
 
@@ -500,9 +556,10 @@ Un compilatore conforme MUST rifiutare i file che superano questi limiti.
 | Numeratore / denominatore del `meter` | 1–64 / 1, 2, 4, 8, 16, 32, 64 | `E018` |
 | Ripetizioni (`xN`, `repeat N`) | 1–1000 | `E018` |
 | Battute dopo l'espansione | al massimo 100000 | `E018` |
+| Battute copiate da tutti i `section ... from` di un file | al massimo 100000 | `E018` |
 | Tick di qualsiasi evento | ≤ 268435455 | `E018` |
 | Note (dopo l'espansione, prima delle legature) | al massimo 1000000 | `E018` |
-| Eventi di controllo (cc, bend, testi) | al massimo 1000000 | `E018` |
+| Eventi di controllo (cc, bend, testi, program change) | al massimo 1000000 | `E018` |
 | Elementi espansi (note, pause, controlli, passi di pattern) | al massimo 4000000 | `E018` |
 | Blocchi `repeat` annidati | al massimo 16 livelli | `E018` |
 | Tempo | 4–400 BPM | `E015` |
@@ -561,7 +618,8 @@ Le due fasi sono riportate insieme, così un solo giro di correzioni vede più e
 - si eseguono solo il controllo delle sezioni non definite e i controlli di battuta; legature, note duplicate e limiti (`E012`, `E017`, `E018`) si controllano solo su un file sintatticamente pulito;
 - una battuta con la riga `bar` sbagliata non viene controllata, e se quella riga contiene `meter=` non lo sono nemmeno le battute che la seguono nella sezione (la loro lunghezza non è nota); nelle altre battute una linea di track con un errore di sintassi (anche vuota) viene saltata, e il primo errore si cerca fra le linee rimanenti;
 - l'uso di un pattern, uno swing, un voicing o una sezione la cui definizione ha un errore di sintassi non è un errore: quella linea di track (o quel `play`) viene saltata. Il nome di una definizione fallita è il più lungo nome valido all'inizio della parola che segue la parola chiave;
-- una sezione con la riga `section` sbagliata viene validata come una sezione mai eseguita;
+- una sezione con la riga `section` sbagliata viene validata come una sezione mai eseguita; se quella riga ha `from` come terza parola, il suo corpo viene invece saltato fino al suo `end`;
+- in una sezione scritta con `from`, una riga `bar N` sbagliata lascia al suo posto la battuta della base; se contiene `meter=`, la battuta N e quelle con un numero più alto non vengono controllate;
 - ogni battuta è controllata una volta per ogni `play` che usa la sua sezione, con la trasposizione di quel `play`;
 - se la riga `loma` o l'istruzione `meter` è sbagliata, la fase semantica non parte;
 - se durante la fase ridotta si supera un limite fatale (§12), i suoi errori sono scartati e si riportano solo gli errori di sintassi.
@@ -585,8 +643,9 @@ Per ogni nota un compilatore MUST applicare i passi in quest'ordine:
 3. **Legature.** Dentro ogni voce, le note legate si fondono in una sola: durata scritta = somma, attributi della prima.
 4. **Durata sonora.** `d=` se presente, altrimenti `max(1, durata_scritta * pct // 100)`.
 5. **Offset.** `inizio = max(0, posizione + o + swing)`, `fine = inizio + durata_sonora`.
-6. **Duplicati e sovrapposizioni**, fra tutte le note con la stessa altezza sullo stesso canale (comprese le note `at`), ordinate per inizio: due note con lo stesso inizio danno `E017`; se una nota riparte mentre la precedente suona ancora, la fine della precedente viene portata all'inizio della nuova.
-7. **Eventi.** Note-on, note-off, controlli, tempo e indicazioni passano all'ordinamento di §15.
+6. **Ornamenti** (§7.7): accordo arpeggiato, poi trillo, poi acciaccatura.
+7. **Duplicati e sovrapposizioni**, fra tutte le note con la stessa altezza sullo stesso canale (comprese le note `at`), ordinate per inizio: due note con lo stesso inizio danno `E017`; se una nota riparte mentre la precedente suona ancora, la fine della precedente viene portata all'inizio della nuova.
+8. **Eventi.** Note-on, note-off, controlli, tempo e indicazioni passano all'ordinamento di §15.
 
 ## 15. Eventi: ordine e JSON canonico
 
@@ -598,11 +657,11 @@ Tutti gli eventi sono ordinati per la chiave:
 (tick, tipo, indice_track, canale, altezza, numero_progressivo)
 ```
 
-Tipi nello stesso tick: **−2** indicazione di metro, **−1** indicazione di tonalità, **0** tempo, **1** note-off, **2** controlli (control change, pitch bend, testi), **3** note-on. Un note-off prima del note-on permette di ribattere la stessa nota; un controllo prima del note-on agisce sulla nota che inizia in quel tick.
+Tipi nello stesso tick: **−2** indicazione di metro, **−1** indicazione di tonalità, **0** tempo, **1** note-off, **2** controlli (control change, pitch bend, testi, program change), **3** note-on. Un note-off prima del note-on permette di ribattere la stessa nota; un controllo prima del note-on agisce sulla nota che inizia in quel tick.
 
 - Gli eventi di tempo e le indicazioni hanno `indice_track = -1`, canale 0, altezza 0, numero progressivo 0.
 - I controlli hanno altezza 0, quindi nello stesso tick restano nell'ordine in cui sono stati generati.
-- `numero_progressivo` è un contatore **per track** che parte da 0. Si assegna dopo le legature, percorrendo gli elementi del track **voce per voce** (tutta la voce 0, poi tutta la voce 1, e così via), ciascuna nell'ordine di espansione (battute in ordine di esecuzione; dentro una battuta, le parti e gli elementi nell'ordine scritto; i passi di un pattern in ordine): ogni evento di controllo prende un numero (una rampa: uno per ciascun evento); ogni nota ne prende due consecutivi, note-on e note-off; le note di un accordo nell'ordine scritto, quelle di un gruppo o di un voicing nell'ordine dei toni. Una nota fusa da una legatura è numerata al posto della sua prima nota. Gli eventi `at` sono numerati **dopo** tutti gli altri eventi del track, nell'ordine del file.
+- `numero_progressivo` è un contatore **per track** che parte da 0. Si assegna dopo le legature, percorrendo gli elementi del track **voce per voce** (tutta la voce 0, poi tutta la voce 1, e così via), ciascuna nell'ordine di espansione (battute in ordine di esecuzione; dentro una battuta, le parti e gli elementi nell'ordine scritto; i passi di un pattern in ordine): ogni evento di controllo prende un numero (una rampa: uno per ciascun evento); ogni nota ne prende due consecutivi, note-on e note-off; le note di un accordo nell'ordine scritto, quelle di un gruppo o di un voicing nell'ordine dei toni. Una nota fusa da una legatura è numerata al posto della sua prima nota. Con gli ornamenti (§7.7): le note di un accordo arpeggiato sono numerate nell'ordine in cui iniziano; le note di un trillo in ordine di tempo, al posto della loro nota; l'acciaccatura subito prima della prima nota del suo elemento. Gli eventi `at` sono numerati **dopo** tutti gli altri eventi del track, nell'ordine del file.
 
 Un compilatore non deve mai affidarsi all'ordine implicito di dizionari, insiemi o librerie: costruisce la lista e la ordina con questa chiave.
 
@@ -620,6 +679,7 @@ Formato: un array JSON su una sola riga, seguito da un solo a capo. Ogni evento 
 | `note_on` | `ch`, `pitch`, `tick`, `track`, `type`, `vel` |
 | `note_off` | `ch`, `pitch`, `tick`, `track`, `type` |
 | `cc` | `ch`, `controller`, `tick`, `track`, `type`, `value` |
+| `program` | `ch`, `program`, `tick`, `track`, `type` |
 | `bend` | `ch`, `tick`, `track`, `type`, `value` |
 | `lyric` | `text`, `tick`, `track`, `type` |
 
@@ -646,6 +706,7 @@ Le indicazioni di metro e di tonalità al tick 0 non sono eventi: come il titolo
 | note-on | `9n pp vv` |
 | note-off | `8n pp 40` (release velocity fissa a 64) |
 | control change | `Bn cc vv` |
+| program change | `Cn pp` |
 | pitch bend | `En ll mm`, con `x = valore + 8192`, `ll = x & 0x7F`, `mm = x >> 7` |
 | testo | `FF 05 len testo` (UTF-8) |
 
@@ -733,6 +794,7 @@ Ogni versione è un soprainsieme della precedente: un file valido in una version
 | **0.3** | Accordi estesi; inversioni `^K`; basso `/X` e tono `0`; toni `9 11 16 18`; segni d'ottava; `voicing` e `*NOME` |
 | **1.0** | Testi `"..."`; altezze numeriche `mN`; `at` con `cc`, `bend`, testo e `tempo` |
 | **1.1** | Opzioni di battuta `meter=` e `key=`; `at` con `meter` e `key`; più voci su un track |
+| **1.2** | `section ... from`; ornamenti `grace`, `trill`, `arp`; `program=` in una linea e in `at`; nomi per tutte le percussioni General MIDI |
 
 ## 19. Esempio completo
 

@@ -1,0 +1,23 @@
+loma 1.2
+tempo 100
+meter 4/4
+track P ch=1 program=40
+track Q ch=3
+track K drums
+
+section a
+  bar C
+    P: program=45 C4/2 program=48 E4/2
+    Q: C3/1
+    K: program=8 kick/1
+  bar C
+    P: cc7=90 program=40 G4/1
+    P: program=41 r/2 program=42 C5/2      # the same tick as the first voice: voice 0 is written first
+    Q: program=0 program=1 C3/1
+    K: kick/2 program=0 kick/2
+end
+
+play a x2
+at 0 Q program=33
+at 500 P program=127
+at 500 K program=16

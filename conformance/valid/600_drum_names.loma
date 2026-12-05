@@ -1,0 +1,21 @@
+loma 1.2
+tempo 120
+meter 4/4
+track K drums
+
+section a
+  bar C
+    K: kick2/8 kick/8 rim/8 snare/8 clap/8 snare2/8 ftom2/8 hat/8
+    K{v=50}: ftom/8 phat/8 ltom/8 ohat/8 tom2/8 htom/8 crash/8 tom1/8
+  bar C
+    K: ride/8 china/8 bell/8 tamb/8 splash/8 cowbell/8 crash2/8 vibraslap/8
+    K{v=50}: ride2/8 hbongo/8 lbongo/8 mconga/8 hconga/8 lconga/8 htimbale/8 ltimbale/8
+  bar C
+    K: hagogo/8 lagogo/8 cabasa/8 maracas/8 swhistle/8 lwhistle/8 sguiro/8 lguiro/8
+    K{v=50}: claves/8 hwood/8 lwood/8 mcuica/8 ocuica/8 mtriangle/8 triangle/8 m35/8
+  bar C
+    K: [kick clap cowbell]/2 [rim tamb]/2
+end
+
+play a
+at 0 K triangle d=10 v=20

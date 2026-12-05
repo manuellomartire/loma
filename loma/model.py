@@ -18,7 +18,7 @@ DEFAULT_METER = (4, 4)
 VALID_DENOMINATORS = (1, 2, 4, 8, 16, 32, 64)
 GATE_PCT = {"leg": 100, "norm": 90, "stac": 50}
 
-VERSIONS = {"0.1": (0, 1), "0.2": (0, 2), "0.3": (0, 3), "1.0": (1, 0), "1.1": (1, 1)}
+VERSIONS = {"0.1": (0, 1), "0.2": (0, 2), "0.3": (0, 3), "1.0": (1, 0), "1.1": (1, 1), "1.2": (1, 2)}
 
 RESERVED = frozenset((
     "loma", "title", "tempo", "meter", "key", "track", "pattern", "swing", "voicing",
@@ -30,6 +30,15 @@ NOTE_NAMES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
 
 DRUMS = {"kick": 36, "snare": 38, "hat": 42, "ohat": 46,
          "crash": 49, "ride": 51, "tom1": 50, "tom2": 47}
+# since 1.2: the rest of the General MIDI percussion map (keys 35-81)
+DRUMS_12 = {"kick2": 35, "rim": 37, "clap": 39, "snare2": 40, "ftom2": 41, "ftom": 43, "phat": 44, "ltom": 45,
+            "htom": 48, "china": 52, "bell": 53, "tamb": 54, "splash": 55, "cowbell": 56, "crash2": 57,
+            "vibraslap": 58, "ride2": 59, "hbongo": 60, "lbongo": 61, "mconga": 62, "hconga": 63, "lconga": 64,
+            "htimbale": 65, "ltimbale": 66, "hagogo": 67, "lagogo": 68, "cabasa": 69, "maracas": 70,
+            "swhistle": 71, "lwhistle": 72, "sguiro": 73, "lguiro": 74, "claves": 75, "hwood": 76, "lwood": 77,
+            "mcuica": 78, "ocuica": 79, "mtriangle": 80, "triangle": 81}
+ORNAMENT_TICKS = 60      # a 32nd note: default length of a grace note and of each note of a trill
+ARP_TICKS = 30           # default distance between the notes of a rolled chord
 
 CHORDS_01 = {
     "": (0, 4, 7), "m": (0, 3, 7), "7": (0, 4, 7, 10), "maj7": (0, 4, 7, 11),
@@ -121,7 +130,7 @@ class Chord:
 
 @dataclass
 class Item:
-    kind: str            # "note", "chord", "voiced", "rest", "cc", "bend", "lyric"
+    kind: str            # "note", "chord", "voiced", "rest", "cc", "bend", "lyric", "program"
     line: int
     dur: int = 0
     notes: list = None   # [(pitch, attrs)] for note/chord
@@ -165,6 +174,8 @@ class Bar:
     meter: tuple = None      # (num, den) in effect in this bar; None = the meter of the header
     key: tuple = None        # (sf, mi) in effect in this bar; None = the key of the header
     uncertain: bool = False  # follows a wrong 'bar' line that set the meter: its length is not known
+    set_meter: tuple = None  # the 'meter=' option written on this bar, if any
+    set_key: tuple = None    # the 'key=' option written on this bar, if any
 
 
 @dataclass
@@ -191,7 +202,7 @@ class Play:
 
 @dataclass
 class AtEvent:
-    kind: str            # "note", "cc", "bend", "lyric", "tempo", "meter", "key"
+    kind: str            # "note", "cc", "bend", "lyric", "program", "tempo", "meter", "key"
     tick: int
     line: int
     track: Track = None

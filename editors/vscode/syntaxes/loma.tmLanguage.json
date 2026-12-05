@@ -61,14 +61,15 @@
     "content": {
       "patterns": [
         { "match": "\\bpedal[+-]", "name": "support.function.control.loma" },
-        { "match": "\\b(?:cc[0-9]+|bend)=-?[0-9]+(?:>-?[0-9]+)?", "name": "support.function.control.loma" },
+        { "match": "\\b(?:cc[0-9]+|bend|program)=-?[0-9]+(?:>-?[0-9]+)?", "name": "support.function.control.loma" },
         { "match": "\\*[A-Za-z][A-Za-z0-9_]*", "name": "entity.name.function.voicing.loma" },
         { "match": "/#?[0-9]+(?:\\.\\.|\\.|t|q|x[0-9]+/[0-9]+)?", "name": "constant.numeric.duration.loma" },
         { "match": "\\b[A-G][#b]?-?[0-9]+(?![A-Za-z0-9_])", "name": "constant.language.pitch.loma" },
         { "match": "\\bm[0-9]+\\b", "name": "constant.language.pitch.loma" },
-        { "match": "\\b(?:kick|snare|hat|ohat|crash|ride|tom1|tom2)\\b", "name": "constant.language.drum.loma" },
+        { "match": "\\b(?:mtriangle|vibraslap|htimbale|ltimbale|lwhistle|swhistle|triangle|cowbell|maracas|cabasa|claves|crash2|hagogo|hbongo|hconga|lagogo|lbongo|lconga|lguiro|mconga|mcuica|ocuica|sguiro|snare2|splash|china|crash|ftom2|hwood|kick2|lwood|ride2|snare|bell|clap|ftom|htom|kick|ltom|ohat|phat|ride|tamb|tom1|tom2|hat|rim)\\b", "name": "constant.language.drum.loma" },
         { "match": "\\br(?=/)", "name": "constant.language.rest.loma" },
         { "match": "\\b([voda])(?==)", "name": "variable.parameter.loma" },
+        { "match": "\\b(grace|trill|arp)\\b", "name": "variable.parameter.loma" },
         { "match": "\\b(?:leg|norm|stac)\\b", "name": "constant.language.articulation.loma" },
         { "match": "[~|]", "name": "keyword.operator.loma" },
         { "match": "[+-]?[0-9]+", "name": "constant.numeric.loma" }

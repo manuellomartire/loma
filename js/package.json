@@ -1,7 +1,7 @@
 {
   "name": "loma-js",
-  "version": "1.2.0",
-  "description": "LOMA 1.0 compiler in JavaScript: the second implementation, used for conformance checking",
+  "version": "1.3.0",
+  "description": "LOMA compiler in JavaScript: the second implementation, used for conformance checking",
   "license": "MIT",
   "author": "Manuel Lomartire",
   "homepage": "https://manuellomartire.github.io/loma/",
